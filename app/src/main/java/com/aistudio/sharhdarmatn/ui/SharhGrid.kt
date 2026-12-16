@@ -426,7 +426,8 @@ fun SharhGrid(
                         }
 
                         // ───── عکس موضوعی جدول (با برش مرکزی — نسبت عکس همیشه حفظ می‌شود) ─────
-                        val photoPainter = if (puzzle.hasPhoto) puzzlePhotoPainter(puzzle.photoResName) else null
+                        // v2.7: جدول‌های سروری عکس را از URL می‌گیرند (Coil)؛ داخلی‌ها از drawable
+                        val photoPainter = if (puzzle.hasPhoto) puzzlePhotoPainterFor(puzzle) else null
                         if (photoPainter != null) {
                             val rect = puzzle.photoRect
                             Image(

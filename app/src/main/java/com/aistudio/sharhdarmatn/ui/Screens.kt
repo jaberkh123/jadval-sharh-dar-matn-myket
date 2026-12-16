@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -50,9 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.sharhdarmatn.data.SharhPuzzle
 import com.aistudio.sharhdarmatn.data.SharhCellType
+import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.normalizePersianChar
 import com.aistudio.sharhdarmatn.ui.theme.LocalDarkTheme
 import com.aistudio.sharhdarmatn.ui.theme.PersianFontFamily
+import coil.compose.rememberAsyncImagePainter
+import androidx.activity.ComponentActivity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // ───────────────────────── Helpers ─────────────────────────
 
@@ -74,6 +81,18 @@ fun puzzlePhotoPainter(resName: String): androidx.compose.ui.graphics.painter.Pa
         context.resources.getIdentifier(resName, "drawable", context.packageName)
     }
     return if (resId != 0) painterResource(resId) else null
+}
+
+/**
+ * v2.7 — painter عکسِ جدول: اول منبعِ داخلی (drawable)، اگر نبود URL سروری با Coil.
+ * جدول‌های سروری photoUrl دارند و عکس‌شان با کشِ Coil لود می‌شود؛ تا لود کامل،
+ * null برمی‌گردد و قابِ «عکس» placeholder نمایش داده می‌شود.
+ */
+@Composable
+fun puzzlePhotoPainterFor(puzzle: SharhPuzzle): androidx.compose.ui.graphics.painter.Painter? {
+    puzzlePhotoPainter(puzzle.photoResName)?.let { return it }
+    if (puzzle.photoUrl.isEmpty()) return null
+    return rememberAsyncImagePainter(model = puzzle.photoUrl)
 }
 
 /**
@@ -149,7 +168,8 @@ fun LandingScreen(viewModel: PuzzleViewModel) {
     // آخرین جدول نیمه‌کاره برای دکمهٔ «ادامهٔ جدول»
     val lastPlayed = progressMap.values.maxByOrNull { it.lastPlayedTime }
     val lastPuzzle = lastPlayed?.let {
-        com.aistudio.sharhdarmatn.data.SharhPuzzleData.getPuzzleById(it.id)
+        // v2.7: داخلی یا سروری — هر دو با یک جست‌وجو
+        viewModel.getPuzzleByIdAny(it.id)
     }
     // v2.3: دکمهٔ «ادامهٔ جدول» فقط وقتی جدولِ «نیمه‌کارهٔ» واقعی داریم — یعنی
     // حداقل یک واژه حل شده ولی جدول کامل نشده باشد (جدولِ لمس‌نشده دکمه نمی‌گیرد).
@@ -507,6 +527,9 @@ fun HomeScreen(viewModel: PuzzleViewModel) {
             Spacer(Modifier.height(14.dp))
         }
 
+        // ─────────────── v2.7 — جدول‌های جدید از سرور (بدون آپدیت اپ) ───────────────
+        RemotePuzzlesSection(viewModel, progressMap)
+
         Spacer(Modifier.height(4.dp))
 
         // دکمه‌های تنظیمات و راهنما
@@ -567,8 +590,8 @@ private fun HomePuzzleCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // عکس موضوعی جدول
-            val painter = puzzlePhotoPainter(puzzle.photoResName)
+            // عکس موضوعی جدول — داخلی یا URL سروری (v2.7)
+            val painter = puzzlePhotoPainterFor(puzzle)
             Box(
                 modifier = Modifier
                     .size(width = 86.dp, height = 104.dp)
@@ -681,6 +704,367 @@ internal fun solvedWordsFromProgress(puzzle: SharhPuzzle, userInput: String?): I
             ch != ' ' && normalizePersianChar(ch) == normalizePersianChar(puzzle.cellAt(r, c).letter)
         }
     }
+}
+
+// ═══════════════════════ v2.7 — جدول‌های سروری و خرید کافه‌بازار ═══════════════════════
+
+/** قیمت به تومان با جداکنندهٔ هزارگان فارسی — صفر یعنی رایگان */
+internal fun formatToman(price: Int): String {
+    if (price <= 0) return "رایگان"
+    val grouped = price.toString().reversed().chunked(3).joinToString("٬").reversed()
+    return grouped.toPersianDigits() + " تومان"
+}
+
+/** بخشِ «جدول‌های جدید» در صفحهٔ انتخاب جدول — سینک خودکار + دکمهٔ تازه‌سازی + کارت‌ها */
+@Composable
+private fun RemotePuzzlesSection(
+    viewModel: PuzzleViewModel,
+    progressMap: Map<String, com.aistudio.sharhdarmatn.data.PuzzleProgressEntity>
+) {
+    val remoteList by viewModel.remotePuzzles.collectAsState()
+    val syncState = viewModel.catalogSyncState
+    val syncMessage = viewModel.catalogSyncMessage
+    val context = LocalContext.current
+
+    // دیالوگِ خرید در سطحِ بخش — showBuyDialogFor از ViewModel می‌آید
+    viewModel.showBuyDialogFor?.let { entity ->
+        BuyPuzzleDialog(
+            viewModel = viewModel,
+            entity = entity,
+            activity = context as? ComponentActivity
+        )
+    }
+
+    val timeText = remember(viewModel.lastCatalogSyncTime) {
+        if (viewModel.lastCatalogSyncTime == 0L) ""
+        else SimpleDateFormat("HH:mm", Locale.US)
+            .format(Date(viewModel.lastCatalogSyncTime))
+            .toPersianDigits()
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(10.dp))
+
+        // سربرگِ بخش + دکمهٔ تازه‌سازی
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "جدول‌های جدید",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 19.sp
+                    )
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        syncState == "loading" -> "در حال دریافت از سرور..."
+                        syncMessage.isNotEmpty() -> syncMessage
+                        remoteList.isEmpty() -> "با آنلاین شدن، جدول‌های تازه خودکار این‌جا می‌آیند"
+                        else -> "آخرین همگام‌سازی ساعت $timeText — برای تازه‌سازی لمس کنید"
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = if (syncState == "error") Color(0xFFC0392B)
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    )
+                )
+            }
+            IconButton(
+                onClick = { viewModel.syncCatalog(manual = true) },
+                enabled = syncState != "loading",
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(Color.White, shape = CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "تازه‌سازی جدول‌های جدید",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (remoteList.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                )
+            ) {
+                Text(
+                    text = "هنوز جدولِ آنلاینی منتشر نشده؛ به‌محضِ انتشار در پنل، همین‌جا با قیمتش دیده می‌شود.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    ),
+                    fontFamily = PersianFontFamily,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            remoteList.forEachIndexed { index, entity ->
+                RemotePuzzleCard(viewModel, entity, progressMap[entity.id], number = index + 1)
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+/** کارتِ یک جدول سروری — مثل کارت داخلی ولی با قیمت، قفل و دکمهٔ خرید */
+@Composable
+private fun RemotePuzzleCard(
+    viewModel: PuzzleViewModel,
+    entity: RemotePuzzleEntity,
+    progress: com.aistudio.sharhdarmatn.data.PuzzleProgressEntity?,
+    number: Int
+) {
+    val unlocked = viewModel.isRemoteUnlocked(entity)
+    val solvedCount = remember(progress?.userInput, entity.id) {
+        val puzzle = viewModel.getPuzzleByIdAny(entity.id)
+        if (puzzle == null) 0 else solvedWordsFromProgress(puzzle, progress?.userInput)
+    }
+    val totalWords = remember(entity.id) {
+        viewModel.getPuzzleByIdAny(entity.id)?.words?.size ?: 0
+    }
+    val isCompleted = progress?.isCompleted == true
+    val isStarted = progress != null && progress.userInput.any { it != ' ' }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                if (unlocked) viewModel.startRemotePuzzle(entity)
+                else viewModel.requestPurchase(entity)
+            },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // بندانگشتیِ جدول سروری (thumbUrl → imageUrl) با Coil
+            Box(
+                modifier = Modifier
+                    .size(width = 86.dp, height = 104.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF03045E).copy(alpha = 0.08f))
+            ) {
+                val thumbUrl = entity.thumbUrl.ifEmpty { entity.imageUrl }
+                if (thumbUrl.isNotEmpty()) {
+                    Image(
+                        painter = rememberAsyncImagePainter(model = thumbUrl),
+                        contentDescription = "عکس جدول سروری ${entity.title}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "عکس",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF03045E).copy(alpha = 0.45f),
+                            fontFamily = PersianFontFamily,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                if (isCompleted) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "تکمیل شده",
+                        tint = Color(0xFF2E9E5B),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(22.dp)
+                            .background(Color.White, CircleShape)
+                    )
+                }
+                if (!unlocked) {
+                    // قفلِ جدول پولی
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "قفل",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "جدول ${number.toString().toPersianDigits()}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (totalWords > 0)
+                        "${totalWords.toString().toPersianDigits()} واژه"
+                    else entity.title,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                )
+                Spacer(Modifier.height(6.dp))
+                // نشانِ قیمت
+                Text(
+                    text = formatToman(entity.price),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        color = if (entity.price == 0 || unlocked) Color(0xFF2E9E5B) else Color(0xFFE8590C)
+                    )
+                )
+                if (totalWords > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    val frac = if (totalWords == 0) 0f else solvedCount.toFloat() / totalWords
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        color = if (isCompleted) Color(0xFF2E9E5B) else Color(0xFFFFAFCC),
+                        trackColor = Color(0xFFFFC8DD).copy(alpha = 0.45f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${solvedCount.toString().toPersianDigits()} از ${totalWords.toString().toPersianDigits()} واژه حل شده",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Button(
+                onClick = {
+                    if (unlocked) viewModel.startRemotePuzzle(entity)
+                    else viewModel.requestPurchase(entity)
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = when {
+                        !unlocked -> "خرید"
+                        isCompleted -> "مرور"
+                        isStarted -> "ادامه"
+                        else -> "شروع"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PersianFontFamily
+                )
+            }
+        }
+    }
+}
+
+/** دیالوگِ خریدِ جدول پولی — پرداخت با کافه‌بازار (Poolakey) */
+@Composable
+private fun BuyPuzzleDialog(
+    viewModel: PuzzleViewModel,
+    entity: RemotePuzzleEntity,
+    activity: ComponentActivity?
+) {
+    AlertDialog(
+        onDismissRequest = { viewModel.dismissBuyDialog() },
+        title = {
+            Text(
+                text = "خرید جدول",
+                fontWeight = FontWeight.Black,
+                fontFamily = PersianFontFamily
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = entity.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "قیمت: ${formatToman(entity.price)}",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFE8590C)
+                    )
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "پرداخت در صفحهٔ کافه‌بازار انجام می‌شود. بعد از خرید، این جدول همیشه باز می‌ماند؛ با نصبِ دوبارهٔ اپ هم با «بازیابی خریدها» برمی‌گردد.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    ),
+                    fontFamily = PersianFontFamily
+                )
+                if (entity.sku.isBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "⚠ این جدول هنوز شناسهٔ خرید (SKU) ندارد — در پنل مدیریت مقدار sku را تنظیم کنید.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0392B)),
+                        fontFamily = PersianFontFamily
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (activity != null && entity.sku.isNotBlank()) {
+                        viewModel.confirmPurchase(entity, activity)
+                    } else {
+                        viewModel.dismissBuyDialog()
+                    }
+                },
+                enabled = entity.sku.isNotBlank()
+            ) {
+                Text(
+                    text = "خرید از کافه‌بازار",
+                    fontFamily = PersianFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                viewModel.dismissBuyDialog()
+                viewModel.restorePurchases()
+            }) {
+                Text(
+                    text = "بازیابی خریدها",
+                    fontFamily = PersianFontFamily
+                )
+            }
+        }
+    )
 }
 
 // ───────────────────────── دیالوگ امتیازدهی ─────────────────────────

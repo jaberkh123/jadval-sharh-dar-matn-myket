@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.sharhdarmatn"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "2.6"
+    versionCode = 18
+    versionName = "2.7"
   }
 
   signingConfigs {
@@ -87,4 +87,8 @@ dependencies {
   // v2.2: تبلیغات خودمان — شبکهٔ «تبلیغ» (روش تبلیغ): coil برای AsyncImage + okhttp برای fetch
   implementation(libs.coil.compose)
   implementation(libs.okhttp)
+  // v2.7: پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey از JitPack) + پخش ویدیوی جدول‌های سروری (media3)
+  implementation(libs.poolakey)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.ui)
 }

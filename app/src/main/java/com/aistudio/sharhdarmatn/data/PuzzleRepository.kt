@@ -53,4 +53,32 @@ class PuzzleRepository(private val context: Context, private val puzzleDao: Puzz
 
     fun hasShownOnboarding(): Boolean = prefs.getBoolean("shown_onboarding", false)
     fun setShownOnboarding(shown: Boolean) = prefs.edit().putBoolean("shown_onboarding", shown).apply()
+
+    // ─────────────── v2.7 — جدول‌های سروری ───────────────
+
+    val remotePuzzles: Flow<List<RemotePuzzleEntity>> = puzzleDao.getAllRemotePuzzles()
+
+    suspend fun getRemotePuzzleOnce(id: String): RemotePuzzleEntity? = puzzleDao.getRemotePuzzle(id)
+
+    /** جایگزینی کامل کاتالوگ در دیتابیس (قیمت‌ها تازه می‌شوند، owned محفوظ می‌ماند
+     *  چون REPLACE فقط کلیدهای مشترک را بازنویسی می‌کند و owned از ردیفِ قبلی...)
+     *  ⚠️ دقت: REPLACE کل ردیف را با ردیفِ جدید عوض می‌کند؛ پس owned را پیش از درج
+     *  از ردیف قبلی می‌خوانیم — در PuzzleViewModel.syncCatalog انجام می‌شود. */
+    suspend fun replaceRemoteCatalog(entries: List<RemotePuzzleEntity>) {
+        puzzleDao.insertRemotePuzzles(entries)
+        puzzleDao.deleteRemotePuzzlesNotIn(entries.map { it.id })
+    }
+
+    suspend fun markRemoteOwned(id: String, token: String) =
+        puzzleDao.markRemoteOwned(id, token, System.currentTimeMillis())
+
+    suspend fun markRemoteOwnedBySku(sku: String, token: String) =
+        puzzleDao.markRemoteOwnedBySku(sku, token, System.currentTimeMillis())
+
+    fun lastSyncTime(): Long = prefs.getLong("catalog_last_sync", 0L)
+    fun setLastSyncTime(t: Long) = prefs.edit().putLong("catalog_last_sync", t).apply()
+
+    /** کلید عمومی RSA کافه‌بازار — از کاتالوگ می‌آید؛ اگر خالی باشد راستی‌آزمایی امضا خاموش است */
+    fun bazaarRsaKey(): String = prefs.getString("bazaar_rsa_key", "") ?: ""
+    fun setBazaarRsaKey(key: String) = prefs.edit().putString("bazaar_rsa_key", key).apply()
 }

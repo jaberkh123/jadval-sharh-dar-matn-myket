@@ -6,18 +6,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aistudio.sharhdarmatn.billing.BazaarBilling
 import com.aistudio.sharhdarmatn.data.AppDatabase
 import com.aistudio.sharhdarmatn.data.PuzzleRepository
 import com.aistudio.sharhdarmatn.data.PuzzleProgressEntity
+import com.aistudio.sharhdarmatn.data.RemoteCatalog
+import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.SharhCellType
 import com.aistudio.sharhdarmatn.data.SharhPuzzle
 import com.aistudio.sharhdarmatn.data.SharhWord
 import com.aistudio.sharhdarmatn.data.SharhPuzzleData
 import com.aistudio.sharhdarmatn.data.normalizePersianChar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -61,6 +66,25 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     // ───────────────────────── DB Progress ─────────────────────────
     private val _allProgress = MutableStateFlow<Map<String, PuzzleProgressEntity>>(emptyMap())
     val allProgress: StateFlow<Map<String, PuzzleProgressEntity>> = _allProgress.asStateFlow()
+
+    // ───────────────────────── v2.7 — جدول‌های سروری (بدون آپدیت اپ) ─────────────────────────
+    private val _remotePuzzles = MutableStateFlow<List<RemotePuzzleEntity>>(emptyList())
+    val remotePuzzles: StateFlow<List<RemotePuzzleEntity>> = _remotePuzzles.asStateFlow()
+
+    /** idle | loading | ok | error — چیپ وضعیت سینکِ کاتالوگ در صفحهٔ جدول‌ها */
+    var catalogSyncState by mutableStateOf("idle")
+        private set
+    var catalogSyncMessage by mutableStateOf("")
+        private set
+    var lastCatalogSyncTime by mutableStateOf(0L)
+        private set
+
+    /** اگر غیر null باشد، دیالوگِ خریدِ آن جدول پولی باز است */
+    var showBuyDialogFor by mutableStateOf<RemotePuzzleEntity?>(null)
+        private set
+
+    /** کشِ پارسِ جدول‌های سروری — با هر سینکِ کاتالوگ خالی می‌شود */
+    private val remotePuzzleCache = mutableMapOf<String, SharhPuzzle>()
 
     // ───────────────────────── Active Game State ─────────────────────────
     var activePuzzle by mutableStateOf<SharhPuzzle?>(null)
@@ -206,12 +230,23 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                 // دکمهٔ «ادامهٔ جدول» این کار را می‌کند (مثل شهر جدول)
             }
         }
+
+        // v2.7 — جدول‌های سروری: کشِ دیتابیس → state + آماده‌سازی پرداختِ بازار
+        viewModelScope.launch {
+            repository.remotePuzzles.collectLatest { list ->
+                _remotePuzzles.value = list
+            }
+        }
+        lastCatalogSyncTime = repository.lastSyncTime()
+        BazaarBilling.ensureConfigured(application, repository.bazaarRsaKey())
     }
 
     // ───────────────────────── Navigation ─────────────────────────
     fun navigateTo(screen: Screen) {
         if (screen != Screen.HELP) previousScreen = currentScreen
         currentScreen = screen
+        // v2.7: با ورود به صفحهٔ جدول‌ها، کاتالوگِ سرور چک می‌شود (حداکثر هر ۱۰ دقیقه)
+        if (screen == Screen.PUZZLES) syncCatalog(manual = false)
         if (screen != Screen.GAME) {
             stopTimer()
             hideKeyboard()
@@ -410,6 +445,172 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
             isQuestionBarVisible = false
             isKeyboardVisible = true
         }
+    }
+
+    // ───────────────────────── v2.7 — منطق جدول‌های سروری و خرید ─────────────────────────
+
+    /**
+     * سینک کاتالوگ از سرور (raw گیت‌هاب، fallback: jsDelivr).
+     *  • خودکار: در ورود به صفحهٔ جدول‌ها، حداکثر هر ۱۰ دقیقه یک بار
+     *  • دستی: دکمهٔ تازه‌سازی در سربرگِ «جدول‌های جدید»
+     * قیمت/SKU/عکس/ویدیو تازه می‌شود؛ وضعیتِ خریدِ کاربر (owned) محفوظ می‌ماند.
+     */
+    fun syncCatalog(manual: Boolean = false) {
+        if (catalogSyncState == "loading") return
+        if (!manual && System.currentTimeMillis() - repository.lastSyncTime() < 10 * 60 * 1000L) return
+        catalogSyncState = "loading"
+        catalogSyncMessage = ""
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = RemoteCatalog.fetchCatalog()
+                // وضعیتِ خرید قبلی باید حفظ شود — REPLACE کل ردیف را بازنویسی می‌کند
+                val prevById = _remotePuzzles.value.associateBy { it.id }
+                val entries = result.entries.map { e ->
+                    val prev = prevById[e.id]
+                    com.aistudio.sharhdarmatn.data.RemotePuzzleEntity(
+                        id = e.id,
+                        title = e.title,
+                        price = e.price,
+                        sku = e.sku,
+                        imageUrl = e.imageUrl,
+                        thumbUrl = e.thumbUrl,
+                        videoUrl = e.videoUrl,
+                        puzzleJson = e.puzzleJson,
+                        sortOrder = e.sortOrder,
+                        owned = prev?.owned ?: false,
+                        purchaseToken = prev?.purchaseToken ?: "",
+                        purchasedAt = prev?.purchasedAt ?: 0L
+                    )
+                }
+                repository.replaceRemoteCatalog(entries)
+                repository.setBazaarRsaKey(result.rsaPublicKey)
+                repository.setLastSyncTime(System.currentTimeMillis())
+                withContext(Dispatchers.Main) {
+                    remotePuzzleCache.clear()
+                    lastCatalogSyncTime = repository.lastSyncTime()
+                    catalogSyncState = "ok"
+                    catalogSyncMessage = "همگام‌سازی شد — ${entries.size} جدول از سرور"
+                    // کلید RSA (اگر در پنل تنظیم شده) ممکن است عوض شده باشد
+                    BazaarBilling.ensureConfigured(getApplication(), result.rsaPublicKey)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    // اگر از قبل جدولِ ذخیره‌شده داریم، حالت «ok» با پیامِ خطا می‌ماند تا لیست خالی نشود
+                    catalogSyncState = if (_remotePuzzles.value.isEmpty()) "error" else "ok"
+                    catalogSyncMessage = "سینک ناموفق: ${e.message ?: "خطای شبکه"}"
+                }
+            }
+        }
+    }
+
+    /** باز بودن قفل جدول سروری: خریده باشد یا رایگان باشد */
+    fun isRemoteUnlocked(entity: RemotePuzzleEntity): Boolean =
+        entity.owned || entity.price == 0
+
+    fun requestPurchase(entity: RemotePuzzleEntity) {
+        if (!isRemoteUnlocked(entity)) showBuyDialogFor = entity
+    }
+
+    fun dismissBuyDialog() {
+        showBuyDialogFor = null
+    }
+
+    /** شروع خرید از کافه‌بازار — از دیالوگ خرید (اکتیویتی برای activityResultRegistry) */
+    fun confirmPurchase(entity: RemotePuzzleEntity, activity: androidx.activity.ComponentActivity) {
+        if (entity.sku.isBlank()) {
+            catalogSyncState = "error"
+            catalogSyncMessage = "این جدول هنوز شناسهٔ خرید (SKU) ندارد — در پنل مقدار sku را تنظیم کنید"
+            return
+        }
+        showBuyDialogFor = null
+        catalogSyncState = "loading"
+        catalogSyncMessage = ""
+        BazaarBilling.purchase(
+            activity = activity,
+            productId = entity.sku,
+            payload = entity.id
+        ) { result ->
+            when (result) {
+                is BazaarBilling.BillingResult.Success -> {
+                    viewModelScope.launch {
+                        repository.markRemoteOwned(entity.id, result.purchaseToken)
+                    }
+                    catalogSyncState = "ok"
+                    catalogSyncMessage = "خرید انجام شد — جدول باز شد؛ خوش بگذره!"
+                }
+                is BazaarBilling.BillingResult.Canceled -> {
+                    catalogSyncState = "ok"
+                    catalogSyncMessage = "خرید لغو شد"
+                }
+                is BazaarBilling.BillingResult.Failed -> {
+                    catalogSyncState = "error"
+                    catalogSyncMessage = result.message
+                }
+            }
+        }
+    }
+
+    /** بازیابی خریدها بعد از نصبِ دوبارهٔ اپ یا تعویض گوشی */
+    fun restorePurchases() {
+        catalogSyncState = "loading"
+        BazaarBilling.restore(
+            onOwned = { pairs ->
+                viewModelScope.launch {
+                    pairs.forEach { (sku, token) ->
+                        repository.markRemoteOwnedBySku(sku, token)
+                    }
+                    catalogSyncState = "ok"
+                    catalogSyncMessage = if (pairs.isEmpty()) "خریدِ قبلی‌ای پیدا نشد" else "خریدها بازیابی شد"
+                }
+            },
+            onFailed = { msg ->
+                catalogSyncState = "error"
+                catalogSyncMessage = msg
+            }
+        )
+    }
+
+    /** پارس JSON جدولِ سروری به SharhPuzzle — با کش تا سینک بعدی */
+    private fun parseRemote(entity: RemotePuzzleEntity): SharhPuzzle? {
+        remotePuzzleCache[entity.id]?.let { return it }
+        return try {
+            val parsed = RemoteCatalog.sharhPuzzleFromJsonText(entity.puzzleJson)
+            val withPhoto = if (entity.imageUrl.isNotBlank()) parsed.copy(photoUrl = entity.imageUrl) else parsed
+            val finalPuzzle = if (entity.videoUrl.isNotBlank()) withPhoto.copy(videoUrl = entity.videoUrl) else withPhoto
+            remotePuzzleCache[entity.id] = finalPuzzle
+            finalPuzzle
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** شروع یک جدول سروری — اگر قفل باشد دیالوگِ خرید باز می‌شود */
+    fun startRemotePuzzle(entity: RemotePuzzleEntity) {
+        if (!isRemoteUnlocked(entity)) {
+            showBuyDialogFor = entity
+            return
+        }
+        val puzzle = parseRemote(entity)
+        if (puzzle == null) {
+            catalogSyncState = "error"
+            catalogSyncMessage = "دادهٔ جدول «${entity.title}» معتبر نیست — در پنل بررسی شود (id: ${entity.id})"
+            return
+        }
+        startPuzzle(puzzle)
+    }
+
+    /** یافتن جدول با id — داخلی یا سروری (برای «ادامهٔ جدول» صفحهٔ اول) */
+    fun getPuzzleByIdAny(id: String): SharhPuzzle? {
+        SharhPuzzleData.getPuzzleById(id)?.let { return it }
+        val entity = _remotePuzzles.value.firstOrNull { it.id == id } ?: return null
+        return parseRemote(entity)
+    }
+
+    /** برچسب جدول فعال: «جدول ۳» برای داخلی، عنوانِ خودش برای سروری */
+    fun activePuzzleLabel(): String {
+        val p = activePuzzle ?: return "جدول"
+        val idx = SharhPuzzleData.puzzles.indexOfFirst { it.id == p.id }
+        return if (idx >= 0) "جدول ${(idx + 1).toString().toPersianDigits()}" else p.title
     }
 
     /** شمارهٔ جدولِ فعال در فهرست (۱-بنیاد) — برای نمایشِ «جدول ۳» بدونِ لو رفتنِ نام */

@@ -70,6 +70,10 @@ data class SharhWord(
  * @param photoRect ناحیهٔ عکس به‌صورت {startRow, endRow, startCol, endCol} inclusive؛
  *                  اگر اندازهٔ ۴ نداشته باشد یعنی جدول عکس ندارد. عکس همیشه با
  *                  برش مرکزی (center-crop) رندر می‌شود تا نسبت آن هرگز به‌هم نریزد.
+ * @param photoUrl v2.7 — جدول‌های سروری: آدرس اینترنتیِ عکس موضوعی (وقتی عکس داخل
+ *                  APK نیست؛ photoResName خالی است). با Coil لود و کش می‌شود.
+ * @param videoUrl  v2.7 — جدول‌های سروری: آدرس ویدیوی اختیاریِ جدول (اگر خالی باشد
+ *                  دکمهٔ ویدیو در صفحهٔ بازی نشان داده نمی‌شود).
  */
 data class SharhPuzzle(
     val id: String,
@@ -79,9 +83,12 @@ data class SharhPuzzle(
     val grid: List<List<SharhCell>>,
     val words: List<SharhWord>,
     val photoResName: String,
-    val photoRect: IntArray = intArrayOf()
+    val photoRect: IntArray = intArrayOf(),
+    val photoUrl: String = "",
+    val videoUrl: String = ""
 ) {
-    val hasPhoto: Boolean get() = photoRect.size == 4 && photoResName.isNotEmpty()
+    val hasPhoto: Boolean
+        get() = photoRect.size == 4 && (photoResName.isNotEmpty() || photoUrl.isNotEmpty())
     /** تعداد خانه‌های حرف‌دار (ANSWER) */
     val answerCellCount: Int by lazy {
         grid.sumOf { row -> row.count { it.type == SharhCellType.ANSWER } }

@@ -13,3 +13,25 @@ data class PuzzleProgressEntity(
     val hintsUsed: Int,
     val lastPlayedTime: Long = System.currentTimeMillis()
 )
+
+/**
+ * v2.7 — جدول‌های سروری («شرح در متن» بدون آپدیت اپ):
+ * محتوای هر جدول به‌صورت JSON خام نگه داشته می‌شود و هنگام بازی به SharhPuzzle پارس می‌شود.
+ * قیمت/SKU هم فقط این‌جاست؛ هر سینک از کاتالوگِ پنل، قیمت‌ها را تازه می‌کند ولی
+ * وضعیتِ «owned» (خریدِ انجام‌شده) کاربر همیشه محفوظ می‌ماند.
+ */
+@Entity(tableName = "remote_puzzles")
+data class RemotePuzzleEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val price: Int,          // تومان — صفر یعنی رایگان
+    val sku: String,         // شناسهٔ محصول پرداخت درون‌برنامه‌ای کافه‌بازار (برای جدول پولی)
+    val imageUrl: String,    // عکسِ موضوعی داخل جدول (اختیاری)
+    val thumbUrl: String,    // بندانگشتی کارت در لیست (اختیاری — fallback به imageUrl)
+    val videoUrl: String,    // ویدیوی اختیاری جدول
+    val puzzleJson: String,  // JSON خودِ جدول (همان شکل SharhPuzzle)
+    val sortOrder: Int,
+    val owned: Boolean = false,
+    val purchaseToken: String = "",
+    val purchasedAt: Long = 0L
+)

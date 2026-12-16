@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -83,6 +84,9 @@ fun GameScreen(viewModel: PuzzleViewModel) {
     // ارتفاع نوارِ سؤال — برای اسکرول خودکار SharhGrid
     val questionBarHeightPx = remember { mutableFloatStateOf(0f) }
 
+    // v2.7 — پخش ویدیوی جدول‌های سروری (فقط وقتی videoUrl دارد)
+    var showVideoPlayer by remember { mutableStateOf(false) }
+
     // v2.5 — ارتفاعِ ثابتِ «اسلاتِ» پایین صفحه: تبلیغِ همسان، نوارِ سؤال و کیبورد
     // هر سه دقیقاً هم‌اندازه‌اند (۱/۱۰ ارتفاعِ صفحه و تمامِ عرض — مثال کاربر) و در
     // همین یک جایگاهِ ثابت جابه‌جا می‌شوند؛ پس جدول بالای آن همیشه هم‌اندازه می‌ماند.
@@ -118,9 +122,9 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
                 ) {
-                    // بدونِ نامِ شخصیت — «جدول ۳» تا جواب لو نرود (قاعدهٔ v1.4)
+                    // بدونِ نامِ شخصیت — «جدول ۳» برای داخلی، عنوان برای سروری (قاعدهٔ v1.4)
                     Text(
-                        text = "جدول ${viewModel.currentPuzzleNumber().toString().toPersianDigits()}",
+                        text = viewModel.activePuzzleLabel(),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
@@ -134,6 +138,38 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                         )
                     )
+                }
+
+                // v2.7 — دکمهٔ ویدیو: فقط جدول‌های سروریِ دارای videoUrl
+                if (!viewModel.activePuzzle?.videoUrl.isNullOrEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .clickable {
+                                viewModel.hideKeyboard()
+                                showVideoPlayer = true
+                            }
+                            .background(Color(0xFFE8590C).copy(alpha = 0.12f), RoundedCornerShape(23.dp))
+                            .border(1.5.dp, Color(0xFFE8590C).copy(alpha = 0.45f), RoundedCornerShape(23.dp))
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "ویدیوی جدول",
+                            tint = Color(0xFFE8590C),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = "ویدیو",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            ),
+                            color = Color(0xFFE8590C),
+                            fontFamily = PersianFontFamily
+                        )
+                    }
                 }
 
                 // دکمهٔ راهنمایی (v2.1 — بزرگ‌تر با برچسب «راهنمایی»)
@@ -306,6 +342,14 @@ fun GameScreen(viewModel: PuzzleViewModel) {
 
     if (viewModel.showOnboarding) {
         OnboardingDialog(viewModel)
+    }
+
+    // v2.7 — پخش‌کنندهٔ ویدیوی جدول (ExoPlayer/media3)
+    if (showVideoPlayer) {
+        VideoPlayerDialog(
+            url = viewModel.activePuzzle?.videoUrl ?: "",
+            onDismiss = { showVideoPlayer = false }
+        )
     }
 }
 
