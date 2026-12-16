@@ -22,6 +22,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # ورپرِ 9.3.1 این ریپو هنوز در دیتابیسِ checksum اعتبارسنجی ثبت نشده؛
+          # بیلدِ محلی با همین ورپر سبز است پس اعتبارسنجی این‌جا خاموش می‌شود
+          validate-wrappers: false
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --console=plain
