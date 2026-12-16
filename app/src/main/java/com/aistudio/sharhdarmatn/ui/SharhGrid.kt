@@ -30,9 +30,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -589,7 +591,15 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
         SharhCellType.CLUE -> {
             val text = if (cell.hasArrowH) cell.clueH else cell.clueV
             if (text.isNotEmpty()) {
-                val fs = clueFontSize(text.length, cellSize)
+                // قاعدهٔ کاربر v2.6: متنِ سؤال باید «کامل» داخلِ خانه جا شود؛ اگر جا نشد
+                // فونت قدم‌به‌قدم کوچک می‌شود (سنجشِ واقعی متن، نه حدسِ طول)
+                val fs = autoFitClueFontSize(
+                    text = text,
+                    boxWidth = cellSize * (1f - 0.05f - 0.04f),
+                    boxHeight = cellSize * (1f - 0.03f - 0.04f),
+                    startSp = clueFontSize(text.length, cellSize).value,
+                    lineHeightFactor = 1.25f
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -632,7 +642,14 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (cell.clueH.isNotEmpty()) {
-                        val fs = clueFontSize(cell.clueH.length, cellSize) * 0.92f
+                        // قاعدهٔ v2.6: فونتِ نیمهٔ بالا هم با سنجشِ واقعی تا «کامل جا شدن» کوچک می‌شود
+                        val fs = autoFitClueFontSize(
+                            text = cell.clueH,
+                            boxWidth = cellSize * (1f - 0.05f - 0.03f),
+                            boxHeight = cellSize * (0.5f - 0.02f - 0.01f),
+                            startSp = clueFontSize(cell.clueH.length, cellSize).value * 0.92f,
+                            lineHeightFactor = 1.22f
+                        )
                         Text(
                             text = cell.clueH,
                             color = textColor,
@@ -658,7 +675,14 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (cell.clueV.isNotEmpty()) {
-                        val fs = clueFontSize(cell.clueV.length, cellSize) * 0.92f
+                        // قاعدهٔ v2.6: فونتِ نیمهٔ پایین هم با سنجشِ واقعی تا «کامل جا شدن» کوچک می‌شود
+                        val fs = autoFitClueFontSize(
+                            text = cell.clueV,
+                            boxWidth = cellSize * (1f - 0.03f - 0.03f),
+                            boxHeight = cellSize * (0.5f - 0.01f - 0.04f),
+                            startSp = clueFontSize(cell.clueV.length, cellSize).value * 0.92f,
+                            lineHeightFactor = 1.22f
+                        )
                         Text(
                             text = cell.clueV,
                             color = textColor,
@@ -695,6 +719,57 @@ private fun clueFontSize(len: Int, cellSize: Dp): androidx.compose.ui.unit.TextU
     }
     // +۲sp روی مقدار عددی (TextUnit در این نسخهٔ Compose عملگر + برای TextUnit ندارد)
     return ((cellSize.value * factor) + 2f).sp
+}
+
+/**
+ * قاعدهٔ کاربر v2.6 — «متنِ سؤال باید کامل در خانه جا شود؛ اگر لازم شد فونت کوچک شود»:
+ * اوکت‌های تخمینیِ [clueFontSize] برای متن‌های بلند و خانه‌های کوچک خطا دارد و متن
+ * سرریز می‌شود؛ پس این‌جا متنِ واقعی با [rememberTextMeasurer] در کادرِ خانه سنجیده
+ * می‌شود و اگر سرریز داشت، فونت ۰٫۵sp قدم‌به‌قدم کوچک می‌شود تا بزرگ‌ترین اندازه‌ای
+ * که بدونِ سرریزِ افقی و عمودی کامل جا می‌شود پیدا شود.
+ * شروع از همان اندازهٔ تخمینی است — پس فقط خانه‌هایی که واقعاً سرریز دارند کوچک می‌شوند
+ * و ظاهرِ بقیهٔ خانه‌ها مثل قبل می‌ماند. کفِ [minSp] فقط برای سرنخ‌های خیلی غیرعادی است.
+ */
+@Composable
+private fun autoFitClueFontSize(
+    text: String,
+    boxWidth: Dp,
+    boxHeight: Dp,
+    startSp: Float,
+    lineHeightFactor: Float = 1.25f,
+    minSp: Float = 3f
+): androidx.compose.ui.unit.TextUnit {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    return remember(text, boxWidth, boxHeight, startSp, lineHeightFactor, density) {
+        val constraints = Constraints(
+            maxWidth = with(density) { boxWidth.toPx().roundToInt().coerceAtLeast(1) },
+            maxHeight = with(density) { boxHeight.toPx().roundToInt().coerceAtLeast(1) }
+        )
+        val measureAt: (Float) -> androidx.compose.ui.text.TextLayoutResult = { size ->
+            measurer.measure(
+                text = text,
+                style = TextStyle(
+                    fontSize = size.sp,
+                    lineHeight = (size * lineHeightFactor).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PersianFontFamily,
+                    textAlign = TextAlign.Center,
+                    textDirection = TextDirection.Content
+                ),
+                constraints = constraints,
+                layoutDirection = layoutDirection
+            )
+        }
+        var fs = startSp.coerceIn(minSp, 60f)
+        var result = measureAt(fs)
+        while ((result.didOverflowWidth || result.didOverflowHeight) && fs > minSp) {
+            fs = (fs - 0.5f).coerceAtLeast(minSp)
+            result = measureAt(fs)
+        }
+        fs.sp
+    }
 }
 
 /** خط‌چین جداکنندهٔ دو نیمهٔ سرنخ دوسؤالی — فلش‌های جهت‌نما از v1.8 بیرونِ خانه رسم می‌شوند */
