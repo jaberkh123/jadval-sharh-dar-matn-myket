@@ -11,9 +11,10 @@ import java.util.concurrent.TimeUnit
  * v2.7 — قابلیت «جدول‌های سروری»: افزودن جدول جدید بدون آپدیتِ اپ.
  *
  * معماری: فایل `server/catalog.json` در همین ریپوی گیت‌هاب، منبعِ حقیقت است:
- *  • پنلِ مدیریت (server/panel/index.html) با GitHub API جدول/عکس/قیمت/SKU را در آن ذخیره می‌کند
+ *  • پنلِ مدیریت (روی سرور: http://193.242.208.65:8090) با GitHub API جدول/عکس/قیمت/SKU را در آن ذخیره می‌کند
  *  • اپ هنگام ورود به صفحهٔ جدول‌ها کاتالوگ را می‌گیرد (raw.githubusercontent.com و اگر نشد
- *    cdn.jsdelivr.net) و جدول‌های جدید/به‌روزشده را در Room ذخیره می‌کند
+ *    cdn.jsdelivr.net و اگر نشد میرور داخلیِ سرور ایران: vps.golestanjaber.ir:8091) و جدول‌های
+ *    جدید/به‌روزشده را در Room ذخیره می‌کند
  *  • قیمت فقط در کاتالوگ است → تغییرِ قیمت در پنل، بی‌درنگ برای همهٔ کاربران (بدون آپدیت اپ)
  *  • خریدِ جدول‌های پولی با SDK رسمیِ کافه‌بازار (Poolakey) انجام می‌شود؛ sku هر جدول در کاتالوگ است
  */
@@ -53,10 +54,16 @@ object RemoteCatalog {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    /** آدرس‌های کاندید کاتالوگ به ترتیب اولویت — اولی که 200 برگرداند برنده است */
+    /**
+     * آدرس‌های کاندید کاتالوگ به ترتیب اولویت — اولی که 200 برگرداند برنده است.
+     * سومی «میرور داخلی» است (سرویس jadval-mirror روی سرور ایران — پنل هم می‌تواند مستقیم در آن
+     * منتشر کند): اگر گیت‌هاب برای کاربر باز نباشد (مثلاً اینترنت ملی)، کاتالوگ از همین‌جا می‌آید و
+     * عکس‌های داخل آن کاتالوگ هم به همین سرور بازنویسی شده‌اند (پس عکس/بندانگشتی هم داخلی است).
+     */
     private fun catalogUrls(): List<String> = listOf(
         "https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$BRANCH/$CATALOG_PATH",
-        "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@$BRANCH/$CATALOG_PATH"
+        "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@$BRANCH/$CATALOG_PATH",
+        "https://vps.golestanjaber.ir:8091/catalog.json"
     )
 
     /**
