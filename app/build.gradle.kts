@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.sharhdarmatn"
     minSdk = 24
     targetSdk = 36
-    versionCode = 50
-    versionName = "3.5.1"
+    versionCode = 51
+    versionName = "3.5.2"
   }
 
   signingConfigs {
@@ -69,6 +69,7 @@ android {
 
   buildFeatures {
     compose = true
+    aidl = true
     buildConfig = true
   }
 }
@@ -97,6 +98,5 @@ dependencies {
   // v2.2: تبلیغات خودمان — شبکهٔ «تبلیغ» (روش تبلیغ): coil برای AsyncImage + okhttp برای fetch
   implementation(libs.coil.compose)
   implementation(libs.okhttp)
-  // v2.8: پرداخت درون‌برنامه‌ای بازار — کتابخانهٔ رسمی پولکی (Poolakey)
-  implementation(libs.poolakey)
+  // v3.5.2: پرداخت درون‌برنامه‌ای مایکت — AIDL استاندارد گوگل‌پلی (بدون وابستگی خارجی)
 }

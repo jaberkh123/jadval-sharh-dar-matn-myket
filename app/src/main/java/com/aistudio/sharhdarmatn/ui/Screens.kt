@@ -79,7 +79,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
-import com.aistudio.sharhdarmatn.data.BazaarBilling
+import com.aistudio.sharhdarmatn.data.MyketBilling
 import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.SharhPuzzle
 import com.aistudio.sharhdarmatn.data.SharhPuzzleData
@@ -1078,7 +1078,7 @@ private fun UtilityTileButton(
 @Composable
 private fun PuzzleBatchCard(
     viewModel: PuzzleViewModel,
-    batch: BazaarBilling.PuzzleBatch,
+    batch: MyketBilling.PuzzleBatch,
     puzzles: List<SharhPuzzle>,
     progressMap: Map<String, com.aistudio.sharhdarmatn.data.PuzzleProgressEntity>,
     gateUnlocked: Boolean,
@@ -1277,7 +1277,7 @@ private fun PuzzleBatchCard(
                         val progress = progressMap[puzzle.id]
                         val isCompleted = progress?.isCompleted == true
                         val isStarted = progress != null && progress.userInput.any { it != ' ' }
-                        val rowUnlocked = isUnlocked || puzzle.id in BazaarBilling.FREE_PUZZLE_IDS || puzzle.id in viewModel.topFreeIds()
+                        val rowUnlocked = isUnlocked || puzzle.id in MyketBilling.FREE_PUZZLE_IDS || puzzle.id in viewModel.topFreeIds()
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -1842,7 +1842,7 @@ private fun HomePuzzleCard(
 
 /** جدول‌های رایگان (بالای صفحه + شانسی داخل دسته‌ها) — مبنای درصد پیشرفت */
 internal val FREE_GATE_PUZZLES: List<SharhPuzzle> by lazy {
-    val ids = BazaarBilling.FREE_PUZZLE_IDS + BazaarBilling.TOP_FREE_PUZZLE_IDS
+    val ids = MyketBilling.FREE_PUZZLE_IDS + MyketBilling.TOP_FREE_PUZZLE_IDS
     SharhPuzzleData.puzzles.filter { it.id in ids }
 }
 
@@ -2315,7 +2315,7 @@ internal fun formatToman(price: Int): String {
 }
 
 /** یکدست‌سازی قیمتِ برگشتیِ استور به تومان */
-internal fun bazaarPriceToToman(raw: String?): String? {
+internal fun storePriceToToman(raw: String?): String? {
     if (raw.isNullOrBlank()) return null
     val isRial = raw.contains("ریال")
     val isToman = raw.contains("تومان")
@@ -2781,7 +2781,7 @@ private fun BuyPuzzleDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "پرداخت در صفحهٔ کافه‌بازار انجام می‌شود. بعد از خرید، این جدول همیشه باز می‌ماند؛ با نصبِ دوبارهٔ اپ هم با «بازیابی خریدها» برمی‌گردد.",
+                    text = "پرداخت در صفحهٔ مایکت انجام می‌شود. بعد از خرید، این جدول همیشه باز می‌ماند؛ با نصبِ دوبارهٔ اپ هم با «بازیابی خریدها» برمی‌گردد.",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = PersianFontFamily
@@ -2810,7 +2810,7 @@ private fun BuyPuzzleDialog(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
-                    text = "خرید از کافه‌بازار",
+                    text = "خرید از مایکت",
                     fontFamily = PersianFontFamily,
                     fontWeight = FontWeight.Bold
                 )

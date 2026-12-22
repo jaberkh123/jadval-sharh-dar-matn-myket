@@ -15,16 +15,14 @@ import com.aistudio.sharhdarmatn.data.SharhCellType
 import com.aistudio.sharhdarmatn.data.SharhPuzzle
 import com.aistudio.sharhdarmatn.data.SharhWord
 import com.aistudio.sharhdarmatn.data.SharhPuzzleData
-import com.aistudio.sharhdarmatn.data.BazaarBilling
-import com.aistudio.sharhdarmatn.billing.BazaarBilling as CatalogBilling
+import com.aistudio.sharhdarmatn.data.MyketBilling
+import com.aistudio.sharhdarmatn.billing.CatalogBilling
+import com.aistudio.sharhdarmatn.billing.MyketIab
 import com.aistudio.sharhdarmatn.data.RemoteCatalog
 import com.aistudio.sharhdarmatn.data.VideoCache
 import com.aistudio.sharhdarmatn.data.CatalogBatchConfig
 import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.normalizePersianChar
-import ir.cafebazaar.poolakey.ConnectionState
-import ir.cafebazaar.poolakey.entity.PurchaseInfo
-import ir.cafebazaar.poolakey.entity.PurchaseState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -89,7 +87,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
 
     // ───────────────────────── پرداخت درون‌برنامه‌ای (فروشگاه سکه — بازار) ─────────────────────────
     /** بازار نصب نیست → فروشگاه حالت «نصب بازار» را نشان می‌دهد */
-    var isBazaarAvailable by mutableStateOf(true)
+    var isMyketAvailable by mutableStateOf(true)
         private set
     var isBillingConnecting by mutableStateOf(false)
         private set
@@ -307,11 +305,11 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         ownedProducts = savedOwned
         sharedPrefs.edit().putStringSet("owned_products", savedOwned).apply()
 
-        // v2.8: اتصال بی‌صدا به پرداخت بازار + بازیابی خریدهای consume‌نشدهٔ قبلی
-        if (BazaarBilling.isBazaarInstalled(application)) {
+        // v2.8→3.5.2: اتصال بی‌صدا به پرداخت مایکت + بازیابی خریدهای consume‌نشدهٔ قبلی
+        if (MyketBilling.isMyketInstalled(application)) {
             connectBilling()
         } else {
-            isBazaarAvailable = false
+            isMyketAvailable = false
         }
 
         viewModelScope.launch {
@@ -323,14 +321,14 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // v3.2 — جدول‌های سروری: کشِ دیتابیس → state + آماده‌سازی پرداختِ بازار
+        // v3.2 — جدول‌های سروری: کشِ دیتابیس → state + آماده‌سازی پرداختِ مایکت
         viewModelScope.launch {
             repository.remotePuzzles.collectLatest { list ->
                 _remotePuzzles.value = list
             }
         }
         lastCatalogSyncTime = repository.lastSyncTime()
-        CatalogBilling.ensureConfigured(application, repository.bazaarRsaKey())
+        CatalogBilling.ensureConfigured(application)
     }
 
     // ───────────────────────── Navigation ─────────────────────────
@@ -696,7 +694,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                     catalogSyncState = "ok"
                     catalogSyncMessage = "همگام‌سازی شد — ${entries.size} جدول از سرور"
                     // کلید RSA (اگر در پنل تنظیم شده) ممکن است عوض شده باشد
-                    CatalogBilling.ensureConfigured(getApplication(), result.rsaPublicKey)
+                    CatalogBilling.ensureConfigured(getApplication())
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -720,7 +718,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         showBuyDialogFor = null
     }
 
-    /** شروع خرید از کافه‌بازار — از دیالوگ خرید (اکتیویتی برای activityResultRegistry) */
+    /** شروع خرید از مایکت — از دیالوگ خرید (اکتیویتی برای activityResultRegistry) */
     fun confirmPurchase(entity: RemotePuzzleEntity, activity: androidx.activity.ComponentActivity) {
         if (entity.sku.isBlank()) {
             catalogSyncState = "error"
@@ -1171,25 +1169,25 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
 
     // ───────────────────────── سکه‌ها ─────────────────────────
 
-    // ── فروشگاه سکه (پرداخت درون‌برنامه‌ای بازار — v2.8) ──
+    // ── فروشگاه سکه (پرداخت درون‌برنامه‌ای مایکت — v3.5.2) ──
 
     fun dismissShopResultDialog() {
         showShopResultDialog = false
     }
 
-    /** اتصال به سرویس پرداخت بازار (در init و دکمهٔ «تلاش مجدد» فروشگاه) */
+    /** اتصال به سرویس پرداخت مایکت (در init و دکمهٔ «تلاش مجدد» فروشگاه) */
     fun connectBilling() {
         if (isBillingConnected || isBillingConnecting) return
         val app = getApplication<Application>()
-        if (!BazaarBilling.isBazaarInstalled(app)) {
-            isBazaarAvailable = false
+        if (!MyketBilling.isMyketInstalled(app)) {
+            isMyketAvailable = false
             return
         }
-        isBazaarAvailable = true
+        isMyketAvailable = true
         isBillingConnecting = true
-        BazaarBilling.connect(app) { state ->
+        MyketBilling.connect(app) { state ->
             isBillingConnecting = false
-            isBillingConnected = state == ConnectionState.Connected
+            isBillingConnected = state == MyketBilling.ConnectionState.Connected
             if (isBillingConnected) {
                 loadSkuPrices()
                 restorePurchases(showDialog = false)
@@ -1198,13 +1196,13 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun loadSkuPrices() {
-        BazaarBilling.querySkuPrices(
+        MyketBilling.querySkuPrices(
             productIds = activeProductIds(),
             // v3.2.5 — قیمتِ استور ریالی است؛ همه‌جا به تومان یکدست می‌شود
             // (SKUِ ناتجزیه‌پذیر حذف می‌شود تا UI به پیش‌فرضِ تومانی خودش برگردد)
             onResult = { map ->
                 skuPrices = map.mapNotNull { (sku, raw) ->
-                    bazaarPriceToToman(raw)?.let { sku to it }
+                    storePriceToToman(raw)?.let { sku to it }
                 }.toMap()
             },
             onFailed = { it.printStackTrace() }
@@ -1221,21 +1219,21 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         if (!isBillingConnected) {
             // v2.9.1: اتصال برقرار نیست — تلاش برای اتصال + پیام واضح (دکمهٔ خرید نباید بی‌اثر باشد)
             connectBilling()
-            shopDialogTitle = "اتصال به بازار"
-            shopDialogContent = "اتصال به پرداخت بازار برقرار نشد. اینترنت را بررسی کنید و چند لحظه بعد دوباره دکمهٔ خرید را بزنید؛ اگر برنامهٔ بازار نصب نیست، ابتدا آن را نصب و وارد حساب شوید."
+            shopDialogTitle = "اتصال به مایکت"
+            shopDialogContent = "اتصال به پرداخت مایکت برقرار نشد. اینترنت را بررسی کنید و چند لحظه بعد دوباره دکمهٔ خرید را بزنید؛ اگر برنامهٔ مایکت نصب نیست، ابتدا آن را نصب و وارد حساب شوید."
             showShopResultDialog = true
             return
         }
         purchaseInFlight = true
-        BazaarBilling.purchase(
+        MyketBilling.purchase(
             activity = activity,
             productId = productId,
-            onFlowBegan = { /* صفحهٔ پرداخت بازار باز شد */ },
+            onFlowBegan = { /* صفحهٔ پرداخت مایکت باز شد */ },
             onFlowFailed = { throwable ->
                 purchaseInFlight = false
                 throwable.printStackTrace()
-                shopDialogTitle = "باز کردن بازار ناموفق بود"
-                shopDialogContent = "برنامهٔ بازار باز نشد؛ مطمئن شوید بازار نصب و به‌روز است."
+                shopDialogTitle = "باز کردن مایکت ناموفق بود"
+                shopDialogContent = "برنامهٔ مایکت باز نشد؛ مطمئن شوید مایکت نصب و به‌روز است."
                 showShopResultDialog = true
             },
             onSuccess = { purchaseInfo ->
@@ -1265,11 +1263,11 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         purchaseInFlight = true
-        BazaarBilling.queryPurchases(
+        MyketBilling.queryPurchases(
             onResult = { purchases ->
                 purchaseInFlight = false
                 val ownedNow = purchases.filter {
-                    it.purchaseState == PurchaseState.PURCHASED &&
+                    it.purchaseState == MyketIab.PurchaseState.PURCHASED &&
                         it.productId in activeProductIds()
                 }.map { it.productId }.toSet()
                 val newOnes = ownedNow - ownedProducts
@@ -1293,7 +1291,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                 throwable.printStackTrace()
                 if (showDialog) {
                     shopDialogTitle = "بازیابی ناموفق"
-                    shopDialogContent = "اتصال به پرداخت بازار برقرار نشد؛ بعداً دوباره تلاش کنید."
+                    shopDialogContent = "اتصال به پرداخت مایکت برقرار نشد؛ بعداً دوباره تلاش کنید."
                     showShopResultDialog = true
                 }
             }
@@ -1305,8 +1303,8 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
      * ownedProducts اضافه می‌شود. محصول غیرمصرف‌شدنی است و consume نمی‌شود تا
      * در خریدهای باز باقی بماند و بعداً با queryPurchases بازیابی شود.
      */
-    private fun processUnlockPurchase(info: PurchaseInfo, showResult: Boolean) {
-        if (info.purchaseState == PurchaseState.PURCHASED &&
+    private fun processUnlockPurchase(info: MyketIab.MyketPurchase, showResult: Boolean) {
+        if (info.purchaseState == MyketIab.PurchaseState.PURCHASED &&
             info.productId in activeProductIds()
         ) {
             val isNew = info.productId !in ownedProducts

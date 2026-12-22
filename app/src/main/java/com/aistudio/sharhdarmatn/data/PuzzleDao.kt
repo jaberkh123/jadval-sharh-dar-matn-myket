@@ -42,7 +42,7 @@ interface PuzzleDao {
     @Query("UPDATE remote_puzzles SET owned = 1, purchaseToken = :token, purchasedAt = :time WHERE id = :id")
     suspend fun markRemoteOwned(id: String, token: String, time: Long)
 
-    /** بازیابی خریدها: هر SKU از کافه‌بازار، همهٔ جدول‌های همان SKU را باز می‌کند */
+    /** بازیابی خریدها: هر SKU از مایکت، همهٔ جدول‌های همان SKU را باز می‌کند */
     @Query("UPDATE remote_puzzles SET owned = 1, purchaseToken = :token, purchasedAt = :time WHERE sku = :sku AND owned = 0")
     suspend fun markRemoteOwnedBySku(sku: String, token: String, time: Long)
 }

@@ -139,8 +139,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // v2.8: قطع اتصال سرویس پرداخت بازار
-        com.aistudio.sharhdarmatn.data.BazaarBilling.disconnect()
+        // v3.5.2: قطع اتصال سرویس پرداخت مایکت
+        com.aistudio.sharhdarmatn.data.MyketBilling.disconnect()
         super.onDestroy()
     }
 }

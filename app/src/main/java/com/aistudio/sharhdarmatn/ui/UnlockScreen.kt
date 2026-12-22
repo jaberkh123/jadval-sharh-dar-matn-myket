@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aistudio.sharhdarmatn.data.BazaarBilling
+import com.aistudio.sharhdarmatn.data.MyketBilling
 import com.aistudio.sharhdarmatn.ui.theme.PersianDisplayFontFamily
 import com.aistudio.sharhdarmatn.ui.theme.PersianFontFamily
 import com.aistudio.sharhdarmatn.ui.theme.SuccessBg
@@ -76,7 +76,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
 
             Spacer(Modifier.height(6.dp))
 
-            // وضعیت اتصال به بازار
+            // وضعیت اتصال به مایکت
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surface,
@@ -95,7 +95,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     when {
-                        !viewModel.isBazaarAvailable -> {
+                        !viewModel.isMyketAvailable -> {
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
@@ -111,7 +111,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                             }
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "برنامهٔ بازار روی این دستگاه نصب نیست؛ برای خرید، ابتدا بازار را نصب کنید.",
+                                text = "برنامهٔ مایکت روی این دستگاه نصب نیست؛ برای خرید، ابتدا مایکت را نصب کنید.",
                                 fontFamily = PersianFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -120,11 +120,11 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                             )
                             TextButton(onClick = {
                                 if (activity != null) {
-                                    BazaarBilling.openBazaarPage(activity, activity.packageName)
+                                    MyketBilling.openMyketPage(activity, activity.packageName)
                                 }
                             }) {
                                 Text(
-                                    "نصب بازار",
+                                    "نصب مایکت",
                                     fontFamily = PersianFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -135,7 +135,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                "در حال اتصال به بازار…",
+                                "در حال اتصال به مایکت…",
                                 fontFamily = PersianFontFamily,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
@@ -157,7 +157,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                             }
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                "پرداخت کافه‌بازار آماده است.",
+                                "پرداخت مایکت آماده است.",
                                 fontFamily = PersianFontFamily,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -180,7 +180,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                             }
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "اتصال به پرداخت بازار برقرار نشد. اینترنت را بررسی کنید.",
+                                "اتصال به پرداخت مایکت برقرار نشد. اینترنت را بررسی کنید.",
                                 fontFamily = PersianFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -230,7 +230,7 @@ fun UnlockScreen(viewModel: PuzzleViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "برای باز کردن تک‌تک دسته‌ها به صفحهٔ جدول‌ها بروید. پرداخت از طریق برنامهٔ بازار انجام می‌شود و خریدها به حساب بازار شما متصل‌اند؛ بعد از نصب دوبارهٔ برنامه با «بازیابی خریدهای قبلی» برمی‌گردند.",
+                    text = "برای باز کردن تک‌تک دسته‌ها به صفحهٔ جدول‌ها بروید. پرداخت از طریق برنامهٔ مایکت انجام می‌شود و خریدها به حساب مایکت شما متصل‌اند؛ بعد از نصب دوبارهٔ برنامه با «بازیابی خریدهای قبلی» برمی‌گردند.",
                     fontFamily = PersianFontFamily,
                     fontSize = 12.sp,
                     lineHeight = 20.sp,
