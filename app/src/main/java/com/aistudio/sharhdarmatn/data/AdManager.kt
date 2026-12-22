@@ -91,11 +91,8 @@ object AdManager {
      * کلید اصلی فعال‌سازی تبلیغات.
      * true = اپ به API تبلیغات وصل می‌شود و بنر آیکونی را نمایش می‌دهد.
      * false = هیچ درخواستی زده نمی‌شود و هیچ بخشی از UI رندر نمی‌شود.
-     *
-     * ⚠️ نسخهٔ مایکت (v2.3 — به درخواست مالک): تبلیغات اسلاگ‌دارِ خودمان فعلاً
-     * غیرفعال است — فقط ادیوری. برای فعال‌سازی کافی است true شود.
      */
-    const val ADS_ENABLED = false
+    const val ADS_ENABLED = true
 
     /** وضعیت جاری که کامپوزبل AdIconsBanner از آن استفاده می‌کند. */
     var state by mutableStateOf<AdsUiState>(AdsUiState.Loading)

@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.sharhdarmatn"
     minSdk = 24
     targetSdk = 36
-    versionCode = 18
-    versionName = "2.7"
+    versionCode = 50
+    versionName = "3.5.1"
   }
 
   signingConfigs {
@@ -36,9 +36,18 @@ android {
         keyPassword = secret("KEYSTORE_PASSWORD", "KEYSTORE_PASSWORD")
       }
     }
+    create("debugConfig") {
+      storeFile = file("${rootDir}/debug.keystore")
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
+    }
   }
 
   buildTypes {
+    debug {
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -60,6 +69,7 @@ android {
 
   buildFeatures {
     compose = true
+    buildConfig = true
   }
 }
 
@@ -87,8 +97,6 @@ dependencies {
   // v2.2: تبلیغات خودمان — شبکهٔ «تبلیغ» (روش تبلیغ): coil برای AsyncImage + okhttp برای fetch
   implementation(libs.coil.compose)
   implementation(libs.okhttp)
-  // v2.7: پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey از JitPack) + پخش ویدیوی جدول‌های سروری (media3)
+  // v2.8: پرداخت درون‌برنامه‌ای بازار — کتابخانهٔ رسمی پولکی (Poolakey)
   implementation(libs.poolakey)
-  implementation(libs.androidx.media3.exoplayer)
-  implementation(libs.androidx.media3.ui)
 }

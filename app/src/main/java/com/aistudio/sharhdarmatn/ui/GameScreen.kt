@@ -8,9 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,56 +20,49 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aistudio.sharhdarmatn.data.SharhCell
-import com.aistudio.sharhdarmatn.data.SharhCellType
 import com.aistudio.sharhdarmatn.data.SharhWord
-import com.aistudio.sharhdarmatn.ui.theme.LocalDarkTheme
-import com.aistudio.sharhdarmatn.ui.theme.DarkPrimary
-import com.aistudio.sharhdarmatn.ui.theme.DarkSurface
+import com.aistudio.sharhdarmatn.ui.theme.CoinBg
+import com.aistudio.sharhdarmatn.ui.theme.CoinGold
+import com.aistudio.sharhdarmatn.ui.theme.CoinGoldDark
+import com.aistudio.sharhdarmatn.ui.theme.PersianDisplayFontFamily
 import com.aistudio.sharhdarmatn.ui.theme.PersianFontFamily
+import com.aistudio.sharhdarmatn.ui.theme.SuccessBg
+import com.aistudio.sharhdarmatn.ui.theme.SuccessGreen
+import com.aistudio.sharhdarmatn.ui.theme.SuccessGreenDark
+import com.aistudio.sharhdarmatn.ui.theme.WarmOrangeDark
 
-/**
- * صفحهٔ بازی «جدول شرح در متن».
- *
- * چیدمان (v2.5 — قاعدهٔ کاربر):
- *  - نوار بالا: بازگشت | عنوان | راهنمایی | سکه‌ها
- *  - جدول (زوم‌پذیر و اسکرول‌پذیر) — بدونِ هیچ پدینگِ متغیر؛ همیشه تا بالای اسلاتِ ثابت
- *  - «اسلاتِ ثابت» پایین صفحه (۱/۱۰ ارتفاع صفحه، تمامِ عرض): سه پنلِ «هم‌اندازه» در آن
- *    جابه‌جا می‌شوند — تبلیغِ همسان (حالتِ عادی) / نوارِ سؤال (کلیک روی خانهٔ سؤال) /
- *    کیبوردِ دوطبقه (کلیک روی لاین یا دکمهٔ «کیبورد» روی نوار)
- *  - چون ارتفاعِ اسلات همیشه ثابت است، اندازهٔ جدول هنگامِ جابه‌جاییِ پنل‌ها هیچ‌وقت
- *    تغییر نمی‌کند و بینِ جدول و اسلات هم هیچ فضای خالی‌ای باز نمی‌شود.
- *  - جابه‌جا کردن جدول → همهٔ پنل‌ها محو و اسلات به تبلیغِ همسان برمی‌گردد.
- */
 @Composable
 fun GameScreen(viewModel: PuzzleViewModel) {
     viewModel.activePuzzle ?: return
     val showHintMenuState = remember { mutableStateOf(false) }
+    var showVideoPlayer by remember { mutableStateOf(false) }
 
-    // تبلیغ میان‌صفحه‌ای ورودی (ادیوری): هر ۱۰ ورود به صفحهٔ حل جدول یک بار نمایش داده می‌شود
-    val entryAdContext = androidx.compose.ui.platform.LocalContext.current
+    val entryAdContext = LocalContext.current
     LaunchedEffect(viewModel.shouldShowEntryInterstitial) {
         if (viewModel.shouldShowEntryInterstitial) {
             viewModel.consumeEntryInterstitialFlag()
@@ -75,59 +70,54 @@ fun GameScreen(viewModel: PuzzleViewModel) {
         }
     }
 
-    // فلگ توقف اسکرول خودکار هنگام تعامل دستی کاربر با جدول
     var suppressAutoScroll by remember { mutableStateOf(false) }
-
-    // ارتفاع واقعی کیبورد برحسب پیکسل — برای محاسبهٔ اسکرول خودکار
     val keyboardHeightPx = remember { mutableFloatStateOf(0f) }
-
-    // ارتفاع نوارِ سؤال — برای اسکرول خودکار SharhGrid
     val questionBarHeightPx = remember { mutableFloatStateOf(0f) }
-
-    // v2.7 — پخش ویدیوی جدول‌های سروری (فقط وقتی videoUrl دارد)
-    var showVideoPlayer by remember { mutableStateOf(false) }
-
-    // v2.5 — ارتفاعِ ثابتِ «اسلاتِ» پایین صفحه: تبلیغِ همسان، نوارِ سؤال و کیبورد
-    // هر سه دقیقاً هم‌اندازه‌اند (۱/۱۰ ارتفاعِ صفحه و تمامِ عرض — مثال کاربر) و در
-    // همین یک جایگاهِ ثابت جابه‌جا می‌شوند؛ پس جدول بالای آن همیشه هم‌اندازه می‌ماند.
     val panelHeightDp = (LocalConfiguration.current.screenHeightDp / 10).dp
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-    ) {
+    AppBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
             // ─────────── نوار بالا ───────────
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { viewModel.handleBackPress() },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.White, shape = CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "بازگشت"
-                    )
+                    IconButton(
+                        onClick = { viewModel.handleBackPress() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "بازگشت",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
                 ) {
-                    // بدونِ نامِ شخصیت — «جدول ۳» برای داخلی، عنوان برای سروری (قاعدهٔ v1.4)
                     Text(
                         text = viewModel.activePuzzleLabel(),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
+                            fontFamily = PersianDisplayFontFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 17.sp,
+                            color = MaterialTheme.colorScheme.onBackground
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -135,107 +125,102 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                     Text(
                         text = "شرح در متن مشاهیر",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            fontFamily = PersianFontFamily,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp
                         )
                     )
                 }
 
-                // v2.7 — دکمهٔ ویدیو: فقط جدول‌های سروریِ دارای videoUrl
-                if (!viewModel.activePuzzle?.videoUrl.isNullOrEmpty()) {
-                    Row(
+                if (viewModel.activeVideoUrl().isNotEmpty()) {
+                    val videoInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            viewModel.hideKeyboard()
+                            showVideoPlayer = true
+                        },
+                        interactionSource = videoInteraction,
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFFFFEDD5),
+                        border = BorderStroke(1.2.dp, WarmOrangeDark.copy(alpha = 0.35f)),
+                        shadowElevation = 2.dp,
                         modifier = Modifier
-                            .clickable {
-                                viewModel.hideKeyboard()
-                                showVideoPlayer = true
-                            }
-                            .background(Color(0xFFE8590C).copy(alpha = 0.12f), RoundedCornerShape(23.dp))
-                            .border(1.5.dp, Color(0xFFE8590C).copy(alpha = 0.45f), RoundedCornerShape(23.dp))
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .height(42.dp)
+                            .pressBounce(0.94f, videoInteraction)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "ویدیوی جدول",
+                                tint = WarmOrangeDark,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "ویدیو",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    color = WarmOrangeDark
+                                ),
+                                fontFamily = PersianFontFamily
+                            )
+                        }
+                    }
+                }
+
+                // دکمهٔ راهنمایی
+                val hintInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = {
+                        SoundManager.playClick()
+                        showHintMenuState.value = true
+                    },
+                    interactionSource = hintInteraction,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .height(42.dp)
+                        .pressBounce(0.94f, hintInteraction)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "ویدیوی جدول",
-                            tint = Color(0xFFE8590C),
-                            modifier = Modifier.size(24.dp)
+                            imageVector = Icons.Default.Lightbulb,
+                            contentDescription = "راهنمایی",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(19.dp)
                         )
                         Text(
-                            text = "ویدیو",
+                            text = "راهنمایی",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.secondary
                             ),
-                            color = Color(0xFFE8590C),
                             fontFamily = PersianFontFamily
                         )
                     }
                 }
 
-                // دکمهٔ راهنمایی (v2.1 — بزرگ‌تر با برچسب «راهنمایی»)
-                Row(
-                    modifier = Modifier
-                        .clickable { showHintMenuState.value = true }
-                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), RoundedCornerShape(23.dp))
-                        .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(23.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lightbulb,
-                        contentDescription = "راهنمایی",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        text = "راهنمایی",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp
-                        ),
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontFamily = PersianFontFamily
-                    )
-                }
-
-                // سکه‌ها (بدون دکمهٔ + تبلیغ — تبلیغات حذف شده‌اند)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(
-                            color = if (LocalDarkTheme.current) DarkSurface else Color(0xFFADE8F4),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .border(
-                            1.2.dp,
-                            if (LocalDarkTheme.current) DarkPrimary else Color(0xFF00B4D8),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MonetizationOn,
-                        contentDescription = "سکه",
-                        tint = if (LocalDarkTheme.current) com.aistudio.sharhdarmatn.ui.theme.DarkOnPrimary else Color(0xFF0096C7),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = viewModel.getTotalCoins().toString().toPersianDigits(),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                            color = if (LocalDarkTheme.current) DarkPrimary else Color(0xFF0077B6)
-                        )
-                    )
-                }
+                CoinBadge(
+                    coins = viewModel.getTotalCoins(),
+                    onClick = {
+                        SoundManager.playClick()
+                        viewModel.navigateTo(Screen.UNLOCK)
+                    }
+                )
             }
 
             // ─────────── جدول ───────────
-            // v2.5: جدولِ weight(1f) بدونِ هیچ پدینگِ متغیر — همیشه دقیقاً تا بالای
-            // «اسلاتِ ثابتِ» پایین می‌نشیند؛ پس اندازه‌اش با جابه‌جاییِ پنل‌ها (تبلیغ
-            // همسان / نوارِ سؤال / کیبورد) هیچ‌وقت تغییر نمی‌کند و فضای خالی هم نمی‌ماند.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,23 +236,14 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                 )
             }
 
-            // ─────────── اسلاتِ ثابتِ پایین (v2.5) ───────────
-            // سه پنلِ «هم‌اندازه» (هر سه ۱/۱۰ ارتفاعِ صفحه و تمامِ عرض) در این جایگاهِ
-            // ثابت جابه‌جا می‌شوند؛ تبلیغِ همسان لایهٔ پایه است و همیشه در ترکیب می‌ماند
-            // (لودِ یک‌بار per ورود) و نوارِ سؤال/کیبورد روی آن می‌نشینند:
-            //   • کلیک روی خانهٔ سؤال → نوارِ سؤال جای تبلیغ را می‌گیرد
-            //   • کلیک روی لاین (خانهٔ حرف‌دار) → کیبوردِ دوطبقه جای تبلیغ را می‌گیرد
-            //   • دکمهٔ «کیبورد» روی نوارِ سؤال → کیبورد جای همان نوار می‌نشیند
-            //   • جابه‌جا کردن جدول → همهٔ پنل‌ها محو و تبلیغِ همسان برمی‌گردد
+            // ─────────── اسلاتِ ثابتِ پایین ───────────
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(panelHeightDp)
             ) {
-                // لایهٔ پایه: تبلیغ همسان — همیشه زنده تا لود مجدد نشود
                 NativeAdSlot(modifier = Modifier.fillMaxSize())
 
-                // نوارِ سؤال — جایگزینِ تبلیغ در اسلات
                 androidx.compose.animation.AnimatedVisibility(
                     visible = viewModel.isQuestionBarVisible && viewModel.activeWord != null,
                     enter = expandVertically(animationSpec = tween(220)) + fadeIn(tween(220)),
@@ -281,7 +257,6 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                     )
                 }
 
-                // کیبوردِ دوطبقه — جایگزینِ تبلیغ در اسلات (اسلاید از پایین)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = viewModel.isKeyboardVisible && viewModel.activeWord != null,
                     enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(tween(220)),
@@ -292,15 +267,17 @@ fun GameScreen(viewModel: PuzzleViewModel) {
                             .fillMaxWidth()
                             .height(panelHeightDp)
                             .onSizeChanged { keyboardHeightPx.floatValue = it.height.toFloat() }
-                            .shadow(12.dp, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                            .shadow(14.dp, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                             .background(
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                                brush = Brush.verticalGradient(
+                                    listOf(Color(0xFFF0F7FC), Color(0xFFDCEBF5))
+                                ),
+                                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                             )
                             .border(
                                 width = 1.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                             )
                             .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
@@ -315,10 +292,9 @@ fun GameScreen(viewModel: PuzzleViewModel) {
             }
 
             Spacer(modifier = Modifier.navigationBarsPadding())
-    } // پایان Column ریشه
+        }
+    }
 
-    // ─────────── دیالوگ‌ها ───────────
-    // پنجرهٔ سؤالِ وسطِ صفحه (v1.5) از v1.9 با «نوارِ سؤالِ پایینِ صفحه» جایگزین شده است
     if (showHintMenuState.value) {
         HintMenuDialog(
             onRevealLetter = { viewModel.useHintRevealLetter(); showHintMenuState.value = false },
@@ -344,114 +320,15 @@ fun GameScreen(viewModel: PuzzleViewModel) {
         OnboardingDialog(viewModel)
     }
 
-    // v2.7 — پخش‌کنندهٔ ویدیوی جدول (ExoPlayer/media3)
     if (showVideoPlayer) {
-        VideoPlayerDialog(
-            url = viewModel.activePuzzle?.videoUrl ?: "",
-            onDismiss = { showVideoPlayer = false }
+        RemoteVideoPlayerDialog(
+            url = viewModel.activeVideoUrl(),
+            onDismiss = { showVideoPlayer = false },
+            cacheId = viewModel.activePuzzle?.id
         )
     }
 }
 
-// ───────────────────────── پنجرهٔ سؤال (قاعدهٔ v1.5) ─────────────────────────
-
-/** کارت یک سؤال داخل پنجره — سؤال‌های فردِ عکس با نارنجیِ ملایم نشان داده می‌شوند */
-@Composable
-private fun QuestionCard(
-    directionLabel: String,
-    text: String,
-    length: Int,
-    isPhoto: Boolean,
-    onClick: (() -> Unit)?
-) {
-    val cardBg = if (isPhoto) Color(0xFFFFF1E0) else Color(0xFFEAF6FD)
-    val cardBorder = if (isPhoto) Color(0xFFE8590C).copy(alpha = 0.45f)
-    else Color(0xFF0096C7).copy(alpha = 0.35f)
-    val badgeBg = if (isPhoto) Color(0xFFE8590C).copy(alpha = 0.14f) else Color(0xFF0096C7).copy(alpha = 0.12f)
-    val badgeFg = if (isPhoto) Color(0xFFD9480F) else Color(0xFF0077B6)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(cardBg, RoundedCornerShape(14.dp))
-            .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(badgeBg, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = directionLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = badgeFg, fontWeight = FontWeight.ExtraBold
-                    ),
-                    fontFamily = PersianFontFamily
-                )
-            }
-            if (isPhoto) {
-                Box(
-                    modifier = Modifier
-                        .background(badgeBg, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "مربوط به عکس",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = badgeFg, fontWeight = FontWeight.ExtraBold
-                        ),
-                        fontFamily = PersianFontFamily
-                    )
-                }
-            }
-            if (length > 0) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${length.toString().toPersianDigits()} حرف",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                            fontWeight = FontWeight.Bold
-                        ),
-                        fontFamily = PersianFontFamily
-                    )
-                }
-            }
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 17.sp,
-                lineHeight = 26.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            fontFamily = PersianFontFamily
-        )
-    }
-}
-
-/**
- * نوارِ سؤالِ پایینِ صفحه (بازطراحیِ v2.5 — قاعدهٔ کاربر):
- * یکی از سه پنلِ «هم‌اندازهٔ» اسلاتِ ثابتِ پایین (۱/۱۰ ارتفاع صفحه، تمامِ عرض —
- * هم‌اندازهٔ تبلیغِ همسان و کیبورد) که با کلیک روی خانهٔ سؤال جای تبلیغ را می‌گیرد.
- *  • محتوا: بَجِ جهت (افقی/عمودی) + بَج «مربوط به عکس» + تعداد حروف + متنِ سؤال
- *    (اگر بلند باشد داخلِ خودِ نوار اسکرول می‌شود)
- *  • گوشهٔ چپِ نوار: دکمهٔ «کیبورد» — کلیک → کیبوردِ دوطبقه جای همان نوار در
- *    اسلات می‌نشیند (بازگشت به سؤال: کلیک دوباره روی خانهٔ سؤال)
- */
 @Composable
 fun QuestionBar(
     word: SharhWord?,
@@ -465,58 +342,50 @@ fun QuestionBar(
             .fillMaxWidth()
             .height(panelHeight)
             .onSizeChanged { onHeightChanged(it.height) }
-            .shadow(12.dp, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .shadow(14.dp, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
             .background(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
             )
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // بَج‌ها + متنِ سؤال (اسکرول‌پذیر داخلِ نوار)
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight(0.68f)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
+            )
+            Spacer(Modifier.width(10.dp))
+
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(vertical = 2.dp)
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.Center
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    QuestionBadge(
-                        text = if (word.isHorizontal) "افقی" else "عمودی",
-                        isPhoto = false
-                    )
-                    if (word.isPhoto) {
-                        QuestionBadge(text = "مربوط به عکس", isPhoto = true)
-                    }
-                    QuestionBadge(
-                        text = "${word.length.toString().toPersianDigits()} حرف",
-                        isPhoto = false,
-                        neutral = true
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
                         text = word.clue,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         ),
                         fontFamily = PersianFontFamily
                     )
@@ -525,73 +394,91 @@ fun QuestionBar(
 
             Spacer(Modifier.width(10.dp))
 
-            // دکمهٔ «کیبورد» — گوشهٔ چپِ نوار (انتهای ردیف در RTL)؛ کلیک → کیبوردِ
-            // دوطبقه جای همین نوار در اسلات می‌نشیند
-            Row(
+            val kbInteraction = remember { MutableInteractionSource() }
+            Surface(
+                onClick = {
+                    SoundManager.playClick()
+                    onKeyboardToggle()
+                },
+                interactionSource = kbInteraction,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primary,
+                shadowElevation = 3.dp,
                 modifier = Modifier
-                    .clickable { onKeyboardToggle() }
-                    .background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    .height(42.dp)
+                    .pressBounce(0.93f, kbInteraction)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Keyboard,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Text(
-                    text = "کیبورد",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    ),
-                    fontFamily = PersianFontFamily
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Keyboard,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "کیبورد",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        ),
+                        fontFamily = PersianFontFamily
+                    )
+                }
             }
         }
     }
 }
 
-/** بَج کوچک (جهت / مربوط به عکس / تعداد حروف) داخل نوارِ سؤالِ v2.4 */
 @Composable
-private fun QuestionBadge(text: String, isPhoto: Boolean, neutral: Boolean = false) {
-    val bg = when {
-        isPhoto -> Color(0xFFE8590C).copy(alpha = 0.14f)
-        neutral -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-        else -> Color(0xFF0096C7).copy(alpha = 0.12f)
-    }
-    val fg = when {
-        isPhoto -> Color(0xFFD9480F)
-        neutral -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-        else -> Color(0xFF0077B6)
-    }
-    Box(
+private fun HintOptionRow(
+    title: String,
+    costText: String,
+    icon: ImageVector,
+    tint: Color,
+    bg: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
         modifier = Modifier
-            .background(bg, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .pressBounce(0.96f, interaction)
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp
-            ),
-            fontFamily = PersianFontFamily
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = title,
+                fontFamily = PersianFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            StatusPill(text = costText, bgColor = CoinBg, textColor = CoinGoldDark)
+        }
     }
 }
-
-// ───────────────────────── منوی راهنمایی ─────────────────────────
 
 @Composable
 fun HintMenuDialog(
@@ -602,75 +489,76 @@ fun HintMenuDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text(
-                text = "انتخاب نوع راهنمایی",
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                fontWeight = FontWeight.Bold,
-                fontFamily = PersianFontFamily
-            )
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lightbulb,
+                    contentDescription = null,
+                    tint = CoinGold,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "انتخاب نوع راهنمایی",
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PersianDisplayFontFamily
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onRevealLetter,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("آشکار کردن حرف خانهٔ فعال (−۳۰ سکه)", fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = onRevealWord,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("آشکار کردن کل کلمهٔ فعال (−۱۰۰ سکه)", fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = onClearWrong,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "حذف تمام حروف غلط جدول (−۳۰ سکه)",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                HintOptionRow(
+                    title = "آشکار کردن حرف فعال",
+                    costText = "۳۰ سکه",
+                    icon = Icons.Default.TextFields,
+                    tint = MaterialTheme.colorScheme.primary,
+                    bg = Color(0xFFE0F2FE),
+                    onClick = onRevealLetter
+                )
+                HintOptionRow(
+                    title = "آشکار کردن کل کلمه",
+                    costText = "۱۰۰ سکه",
+                    icon = Icons.Default.Psychology,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    bg = Color(0xFFCCFBF1),
+                    onClick = onRevealWord
+                )
+                HintOptionRow(
+                    title = "حذف تمام حروف غلط",
+                    costText = "۳۰ سکه",
+                    icon = Icons.Default.Delete,
+                    tint = MaterialTheme.colorScheme.error,
+                    bg = Color(0xFFFEE2E2),
+                    onClick = onClearWrong
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("انصراف", fontFamily = PersianFontFamily) }
+            TextButton(onClick = onDismiss) {
+                Text("انصراف", fontFamily = PersianFontFamily, fontWeight = FontWeight.Bold)
+            }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
-
-// ───────────────────────── نتیجهٔ راهنما ─────────────────────────
 
 @Composable
 fun HintResultDialog(viewModel: PuzzleViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.dismissHintResultDialog() },
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
                 text = viewModel.hintDialogTitle,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
-                fontWeight = FontWeight.Bold,
-                fontFamily = PersianFontFamily
+                fontWeight = FontWeight.Black,
+                fontFamily = PersianDisplayFontFamily
             )
         },
         text = {
@@ -678,47 +566,48 @@ fun HintResultDialog(viewModel: PuzzleViewModel) {
                 text = viewModel.hintDialogContent,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
-                fontFamily = PersianFontFamily
+                fontFamily = PersianFontFamily,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         confirmButton = {
-            Button(
-                onClick = { viewModel.dismissHintResultDialog() },
+            GameActionButton(
+                text = "متوجه شدم",
+                height = 48.dp,
+                cornerRadius = 14.dp,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("بستن", fontWeight = FontWeight.Bold, fontFamily = PersianFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            }
+                onClick = { viewModel.dismissHintResultDialog() }
+            )
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
-
-// ───────────────────────── دیالوگ تکمیل جدول ─────────────────────────
 
 @Composable
 fun GameCompletionDialog(viewModel: PuzzleViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.closeCompletedDialog() },
-        shape = RoundedCornerShape(22.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(26.dp),
         title = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = Icons.Default.EmojiEvents,
-                    contentDescription = null,
-                    tint = Color(0xFF2E9E5B),
-                    modifier = Modifier.size(52.dp)
+                TrophyBurstBadge(
+                    icon = Icons.Default.EmojiEvents,
+                    tint = CoinGold,
+                    bgColor = CoinBg,
+                    size = 76.dp
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "جدول حل شد!",
+                    text = "آفرین! جدول حل شد",
                     textAlign = TextAlign.Center,
                     fontWeight = FontWeight.Black,
-                    fontFamily = PersianFontFamily,
-                    fontSize = 24.sp
+                    fontFamily = PersianDisplayFontFamily,
+                    fontSize = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
@@ -726,85 +615,149 @@ fun GameCompletionDialog(viewModel: PuzzleViewModel) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "زمان: ${formatTime(viewModel.timerSeconds)}",
-                    fontFamily = PersianFontFamily,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Text(
-                    text = "واژه‌های حل‌شده: ${viewModel.countSolvedWords().toString().toPersianDigits()}",
-                    fontFamily = PersianFontFamily,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Text(
-                    text = "۱۰۰ سکه جایزه گرفتی!",
-                    fontFamily = PersianFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0096C7)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatMiniBox("زمان", formatTime(viewModel.timerSeconds), Modifier.weight(1f))
+                    StatMiniBox("واژه‌ها", viewModel.countSolvedWords().toString().toPersianDigits(), Modifier.weight(1f))
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SuccessBg,
+                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "۱۰۰ سکه جایزه گرفتی!",
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        textAlign = TextAlign.Center,
+                        fontFamily = PersianDisplayFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        color = SuccessGreenDark
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { viewModel.closeCompletedDialog() },
+            GameActionButton(
+                text = "ادامه",
+                gradientColors = listOf(Color(0xFF34D399), SuccessGreenDark),
+                lipColor = Color(0xFF065F46),
+                height = 50.dp,
+                cornerRadius = 15.dp,
+                shimmer = true,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("بستن", fontWeight = FontWeight.Bold, fontFamily = PersianFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            }
+                onClick = { viewModel.closeCompletedDialog() }
+            )
         }
     )
 }
 
-// ───────────────────────── دیالوگ جدول پرشده ولی نادرست ─────────────────────────
+@Composable
+private fun StatMiniBox(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                fontFamily = PersianFontFamily,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                fontFamily = PersianDisplayFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
 
 @Composable
 fun GameIncorrectCompletionDialog(viewModel: PuzzleViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.closeIncorrectCompletionDialog() },
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text(
-                text = "چند جا هنوز اشتباه است",
-                textAlign = TextAlign.Center,
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                fontWeight = FontWeight.Bold,
-                fontFamily = PersianFontFamily
-            )
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .background(MaterialTheme.colorScheme.errorContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "چند جا هنوز اشتباه است",
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PersianDisplayFontFamily
+                )
+            }
         },
         text = {
             Text(
                 text = "همهٔ خانه‌ها پر شده‌اند ولی بعضی حروف درست نیستند. حروف قرمز را بازبینی کن.",
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
-                fontFamily = PersianFontFamily
+                fontFamily = PersianFontFamily,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         confirmButton = {
-            Button(
-                onClick = { viewModel.closeIncorrectCompletionDialog() },
+            GameActionButton(
+                text = "بررسی می‌کنم",
+                height = 48.dp,
+                cornerRadius = 14.dp,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("بسیار خب", fontWeight = FontWeight.Bold, fontFamily = PersianFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            }
+                onClick = { viewModel.closeIncorrectCompletionDialog() }
+            )
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
 
-// ───────────────────────── دیالوگ آموزش اولیه ─────────────────────────
-
 @Composable
 fun OnboardingDialog(viewModel: PuzzleViewModel) {
+    val tips = remember {
+        listOf(
+            "شرحِ هر واژه درون خودِ جدول نوشته شده و فلشِ کنار آن، جهت و محل شروع واژه را نشان می‌دهد.",
+            "روی خانهٔ سرنخ (آبی یا نارنجی) کلیک کنی، نوارِ سؤال در پایین صفحه بالا می‌آید؛ با دکمهٔ «کیبورد» یا کلیک روی خانه‌های حرف‌دار، کیبوردِ دوطبقه باز می‌شود.",
+            "کیبوردِ دوطبقه حروفِ همان لاین انتخاب‌شده را دارد و با جابه‌جا کردن جدول محو می‌شود.",
+            "عکس بالای جدول بخشی از سؤال‌های موضوعی است."
+        )
+    }
     AlertDialog(
         onDismissRequest = { viewModel.dismissOnboarding() },
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
                 text = "راهنمای کوتاه بازی",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = PersianDisplayFontFamily,
+                    fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 ),
@@ -813,33 +766,44 @@ fun OnboardingDialog(viewModel: PuzzleViewModel) {
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "۱) شرحِ هر واژه درون خودِ جدول نوشته شده و فلشِ کنار آن، جهت و محل شروع واژه را نشان می‌دهد.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "۲) روی خانهٔ سرنخ (آبی یا نارنجی) کلیک کنی، نوارِ سؤال در اسلاتِ پایینِ صفحه (جای تبلیغِ همسان) بالا می‌آید؛ با دکمهٔ «کیبورد» در گوشهٔ نوار یا کلیک روی خانه‌های حرف‌دارِ همان لاین، کیبوردِ دوطبقه جای آن در همان اسلات می‌نشیند. در خانهٔ دوسؤالی، کلیکِ اول سؤالِ افقی و کلیکِ بعدی سؤالِ عمودی را نشان می‌دهد. سؤال‌های نارنجی مربوط به فردِ داخل عکس‌اند.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "۳) کیبوردِ دوطبقه حروفِ همان لاین انتخاب‌شده را دارد، اندازه‌اش با نوارِ سؤال و تبلیغِ همسان برابر است و با جابه‌جا کردن جدول محو می‌شود.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "۴) عکس بالای جدول بخشی از سؤال‌های موضوعی است.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                tips.forEachIndexed { idx, tip ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = (idx + 1).toString().toPersianDigits(),
+                                fontFamily = PersianDisplayFontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = tip,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = PersianFontFamily,
+                                lineHeight = 20.sp
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { viewModel.dismissOnboarding() },
+            GameActionButton(
+                text = "بسیار خب، شروع بازی!",
+                height = 50.dp,
+                cornerRadius = 15.dp,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("بسیار خب، شروع بازی!", fontWeight = FontWeight.Bold, fontFamily = PersianFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            }
+                onClick = { viewModel.dismissOnboarding() }
+            )
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }

@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [PuzzleProgressEntity::class, RemotePuzzleEntity::class], version = 2, exportSchema = false)
+@Database(entities = [PuzzleProgressEntity::class, RemotePuzzleEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun puzzleDao(): PuzzleDao
 
@@ -43,6 +43,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3.3.4 — مایگریشن 2→3: افزودن ستون‌های تخفیف (قیمت اصلی و درصد تخفیف)
+         * به remote_puzzles؛ دادهٔ خرید و پیشرفت دست‌نخورده می‌ماند.
+         */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `remote_puzzles` ADD COLUMN `originalPrice` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `remote_puzzles` ADD COLUMN `discountPercent` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -53,7 +64,7 @@ abstract class AppDatabase : RoomDatabase() {
                 // ⚠️ NO fallbackToDestructiveMigration() — it would silently WIPE all user
                 // progress on any future schema version bump. If the schema ever changes,
                 // write a proper Migration() instead. Keep the DB name stable across updates.
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 INSTANCE = instance
                 instance

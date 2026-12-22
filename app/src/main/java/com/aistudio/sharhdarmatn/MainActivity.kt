@@ -15,8 +15,8 @@ import androidx.lifecycle.lifecycleScope
 /**
  * جدول شرح در متن — اکتیویتی اصلی
  *
- * نسخهٔ مایکت — تبلیغات با دو شبکه (v2.2):
- *  ۱) ادیوری با پلیس‌منت‌های مایکت:
+ * تبلیغات با دو شبکه (v2.2):
+ *  ۱) ادیوری — همان الگوی «جدول بزرگسال»:
  *   - همسان: پایین صفحهٔ حل جدول (NativeAdSlot — لود یک بار در هر ورود به صفحه)
  *   - میان‌صفحه‌ای: هر ۱۰ ورود به صفحهٔ حل جدول
  *   - بازگشت به برنامه (App Open): یک بار در میان — هر بار که کاربر برمی‌گردد تبلیغ نشان داده نمی‌شود
@@ -27,14 +27,14 @@ class MainActivity : ComponentActivity() {
     private val viewModel: PuzzleViewModel by viewModels()
 
     companion object {
-        // شناسهٔ برنامهٔ ادیوری (نسخهٔ مایکت — همان اپ اصلی)
+        // شناسهٔ برنامهٔ ادیوری
         const val ADIVERY_APP_ID = "99696e06-1114-4c89-a044-51c6d6d33559"
-        // شناسهٔ تبلیغگاه میان‌صفحه‌ای (میان‌صفحه‌ای مایکت)
-        const val ADIVERY_INTERSTITIAL_PLACEMENT = "d9671ced-32d5-44c1-8c2a-60b9c1e71fd4"
-        // شناسهٔ تبلیغگاه همسان (همسان مایکت) — در res/layout/native_ad_container.xml هم هست
-        const val ADIVERY_NATIVE_PLACEMENT = "b8cc6afd-4ae6-4d7e-90af-b1863f311e53"
-        // شناسهٔ تبلیغگاه بازگشت به برنامه (بازگشت به برنامه مایکت)
-        const val ADIVERY_APP_OPEN_PLACEMENT = "c0489ee1-a7ad-4db5-94a7-81e379f960d4"
+        // شناسهٔ تبلیغگاه میان‌صفحه‌ای (Interstitial Placement)
+        const val ADIVERY_INTERSTITIAL_PLACEMENT = "825320d1-68e4-4c44-9157-4fec8b490d47"
+        // شناسهٔ تبلیغگاه همسان (Native Placement) — در res/layout/native_ad_container.xml هم هست
+        const val ADIVERY_NATIVE_PLACEMENT = "be8b2574-58ec-4f57-80ae-c73041f2469d"
+        // شناسهٔ تبلیغگاه بازگشت به برنامه (App Open Placement)
+        const val ADIVERY_APP_OPEN_PLACEMENT = "18e4f522-55e7-4029-8fe4-f51d1019ca45"
 
         @Volatile
         var isShowingFullscreenAd = false
@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private var lastFullscreenAdDismissTime = 0L
 
     override fun onPause() {
+        com.aistudio.sharhdarmatn.online.AccountingManager.onAppBackground()
         super.onPause()
         lastPauseTime = System.currentTimeMillis()
     }
@@ -83,6 +84,12 @@ class MainActivity : ComponentActivity() {
 
         // راه‌اندازی شبکهٔ «تبلیغ» خودمان (روش تبلیغ) — حلقهٔ fetch + state machine
         AdManager.init(applicationContext, lifecycleScope)
+
+        // پیام‌های هدفمند پنل (slugهای msg_* از /api/v1/remote?app=sharh) — پورت جدول بزرگسال
+        com.aistudio.sharhdarmatn.online.RemoteManager.init(applicationContext, lifecycleScope)
+
+        // چالش روزانه تراویا (پورت جدول بزرگسال)
+        com.aistudio.sharhdarmatn.data.DailyChallengeManager.init(applicationContext)
 
         // راه‌اندازی ادیوری + آماده‌سازی اولیهٔ میان‌صفحه‌ای و بازگشت به برنامه
         try {
@@ -129,5 +136,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppContent(viewModel = viewModel)
         }
+    }
+
+    override fun onDestroy() {
+        // v2.8: قطع اتصال سرویس پرداخت بازار
+        com.aistudio.sharhdarmatn.data.BazaarBilling.disconnect()
+        super.onDestroy()
     }
 }

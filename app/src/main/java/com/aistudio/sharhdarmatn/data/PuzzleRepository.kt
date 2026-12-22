@@ -78,6 +78,16 @@ class PuzzleRepository(private val context: Context, private val puzzleDao: Puzz
     fun lastSyncTime(): Long = prefs.getLong("catalog_last_sync", 0L)
     fun setLastSyncTime(t: Long) = prefs.edit().putLong("catalog_last_sync", t).apply()
 
+    // ─────────────── v3.3.4 — چیدمان سروری لیست‌ها/قیمت‌ها/تخفیف‌ها ───────────────
+
+    fun catalogLayoutJson(): String = prefs.getString("catalog_layout", "") ?: ""
+    fun setCatalogLayoutJson(json: String) = prefs.edit().putString("catalog_layout", json).apply()
+
+    // ─────────────── v3.5 — ویدیوهای جدول‌های داخلی (کنترل از پنل) ───────────────
+
+    fun videosJson(): String = prefs.getString("catalog_videos", "") ?: ""
+    fun setVideosJson(json: String) = prefs.edit().putString("catalog_videos", json).apply()
+
     /** کلید عمومی RSA کافه‌بازار — از کاتالوگ می‌آید؛ اگر خالی باشد راستی‌آزمایی امضا خاموش است */
     fun bazaarRsaKey(): String = prefs.getString("bazaar_rsa_key", "") ?: ""
     fun setBazaarRsaKey(key: String) = prefs.edit().putString("bazaar_rsa_key", key).apply()

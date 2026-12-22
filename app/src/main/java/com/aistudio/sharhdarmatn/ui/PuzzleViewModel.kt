@@ -1,39 +1,63 @@
 package com.aistudio.sharhdarmatn.ui
 
 import android.app.Application
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.aistudio.sharhdarmatn.billing.BazaarBilling
 import com.aistudio.sharhdarmatn.data.AppDatabase
 import com.aistudio.sharhdarmatn.data.PuzzleRepository
 import com.aistudio.sharhdarmatn.data.PuzzleProgressEntity
-import com.aistudio.sharhdarmatn.data.RemoteCatalog
-import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.SharhCellType
 import com.aistudio.sharhdarmatn.data.SharhPuzzle
 import com.aistudio.sharhdarmatn.data.SharhWord
 import com.aistudio.sharhdarmatn.data.SharhPuzzleData
+import com.aistudio.sharhdarmatn.data.BazaarBilling
+import com.aistudio.sharhdarmatn.billing.BazaarBilling as CatalogBilling
+import com.aistudio.sharhdarmatn.data.RemoteCatalog
+import com.aistudio.sharhdarmatn.data.VideoCache
+import com.aistudio.sharhdarmatn.data.CatalogBatchConfig
+import com.aistudio.sharhdarmatn.data.RemotePuzzleEntity
 import com.aistudio.sharhdarmatn.data.normalizePersianChar
+import ir.cafebazaar.poolakey.ConnectionState
+import ir.cafebazaar.poolakey.entity.PurchaseInfo
+import ir.cafebazaar.poolakey.entity.PurchaseState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** صفحات بازی — از v2.2 صفحهٔ اول (Landing) جدا از صفحهٔ انتخاب جدول است */
 enum class Screen {
+    ONLINE,  // بخش رقابت آنلاین (کانتینر شرح)
+
     HOME,      // صفحهٔ اول (مثل شهر جدول: برند + ادامهٔ جدول + تبلیغ + ورود به بازی)
     PUZZLES,   // صفحهٔ انتخاب جدول (لیست جدول‌ها)
     GAME,
     SETTINGS,
-    HELP
+    HELP,
+    UNLOCK,   // v2.8.1: باز کردن بستهٔ جدول‌ها (پرداخت درون‌برنامه‌ای بازار)
+
+    // ── پنل‌محور — پورت شرح v3.2.4 (رکورد ۱۲۹ اطلاعیه‌ها + v2.66 چالش ماهانه) ──
+    NEWS,             // لیست اطلاعیه‌های سرور (پنل ادمین)
+    NEWS_DETAIL,      // متن کامل اطلاعیه + لایک/نظر
+    CHALLENGE_INTRO,  // چالش ماهانه — معرفی
+    CHALLENGE_LADDER, // چالش ماهانه — نردبان پله‌ها
+    CHALLENGE_STAGE,  // چالش ماهانه — یک پله
+
+    // ── چالش روزانه تراویا (پورت جدول بزرگسال) ──
+    DAILY_INTRO,      // تراویا — صفحهٔ توضیح و قوانین
+    DAILY_QUIZ,       // تراویا — صفحهٔ آزمون
+    DAILY_RESULT,     // تراویا — نتیجهٔ امروز / نظرات
+    TRIVIA_TOPS       // تراویا — برترین‌های امروز / کلی
 }
 
 /**
@@ -63,11 +87,42 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     var launchCount by mutableStateOf(0)
         private set
 
+    // ───────────────────────── پرداخت درون‌برنامه‌ای (فروشگاه سکه — بازار) ─────────────────────────
+    /** بازار نصب نیست → فروشگاه حالت «نصب بازار» را نشان می‌دهد */
+    var isBazaarAvailable by mutableStateOf(true)
+        private set
+    var isBillingConnecting by mutableStateOf(false)
+        private set
+    var isBillingConnected by mutableStateOf(false)
+        private set
+    var purchaseInFlight by mutableStateOf(false)
+        private set
+    /** قیمت‌های نمایشی از خود بازار: productId → متن قیمت */
+    var skuPrices by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    /** شناسه‌های محصولِ خریداری‌شده (دسته‌ها + باز کردن همه) — غیرمصرف‌شدنی، با queryPurchases بازیابی می‌شود */
+    var ownedProducts by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** v3.3.4 — چیدمان سروری (لیست رایگان‌ها، دسته‌ها، قیمت‌ها و تخفیف‌ها) از پنل کاتالوگ */
+    var catalogLayout by mutableStateOf(RemoteCatalog.parseStoredLayout(repository.catalogLayoutJson()))
+        private set
+
+    /** v3.5 — ویدیوی جدول‌های داخلی از پنل: شناسه → آدرس؛ "" یعنی حذف‌شده (جدول هم از لیست‌ها می‌رود) */
+    var videoOverrides by mutableStateOf(RemoteCatalog.parseStoredVideos(repository.videosJson()))
+        private set
+
+    var shopDialogTitle by mutableStateOf("")
+    var shopDialogContent by mutableStateOf("")
+    var showShopResultDialog by mutableStateOf(false)
+        private set
+
     // ───────────────────────── DB Progress ─────────────────────────
     private val _allProgress = MutableStateFlow<Map<String, PuzzleProgressEntity>>(emptyMap())
     val allProgress: StateFlow<Map<String, PuzzleProgressEntity>> = _allProgress.asStateFlow()
 
-    // ───────────────────────── v2.7 — جدول‌های سروری (بدون آپدیت اپ) ─────────────────────────
+    // ───────────────────────── Active Game State ─────────────────────────
+    // ───────────────────────── v3.2 — جدول‌های سروری (بدون آپدیت اپ) ─────────────────────────
     private val _remotePuzzles = MutableStateFlow<List<RemotePuzzleEntity>>(emptyList())
     val remotePuzzles: StateFlow<List<RemotePuzzleEntity>> = _remotePuzzles.asStateFlow()
 
@@ -86,7 +141,6 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     /** کشِ پارسِ جدول‌های سروری — با هر سینکِ کاتالوگ خالی می‌شود */
     private val remotePuzzleCache = mutableMapOf<String, SharhPuzzle>()
 
-    // ───────────────────────── Active Game State ─────────────────────────
     var activePuzzle by mutableStateOf<SharhPuzzle?>(null)
         private set
 
@@ -208,8 +262,30 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
 
     private var timerJob: Job? = null
 
+    /** باز کردن «برترین‌ها» (کلی/دیروز/رقابت) از صفحهٔ اول — OnlineRoot مستقیم لیدربرد را باز می‌کند */
+    var openLeaderboardOnEnter by mutableStateOf(false)
+        private set
+
+    fun openLeaderboards() {
+        openLeaderboardOnEnter = true
+        navigateTo(Screen.ONLINE)
+    }
+
+    fun consumeOpenLeaderboardOnEnter(): Boolean {
+        val v = openLeaderboardOnEnter
+        openLeaderboardOnEnter = false
+        return v
+    }
+
     init {
         SoundManager.setSoundEnabled(isSoundEnabled)
+
+        // اتصال به سرور از همان شروع اپ — قبلاً فقط با ورود به رقابت آنلاین init می‌شد و
+        // deviceId خالی می‌ماند؛ در نتیجه چالش تراویا «invalid device» می‌گرفت و وصل نمی‌شد.
+        com.aistudio.sharhdarmatn.online.AccountingManager.ensureInit(getApplication(), viewModelScope)
+        com.aistudio.sharhdarmatn.online.NewsManager.ensureInit(getApplication(), viewModelScope)
+        com.aistudio.sharhdarmatn.online.NewsManager.loadBadge()
+        com.aistudio.sharhdarmatn.online.ChallengeManager.ensureInit(getApplication(), viewModelScope)
 
         val count = sharedPrefs.getInt("launch_count", 0) + 1
         sharedPrefs.edit().putInt("launch_count", count).apply()
@@ -222,6 +298,22 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
             globalBonusCoins = sharedPrefs.getInt("global_bonus_coins", 0)
         }
 
+        // v2.9: محصولات خریداری‌شده از حافظهٔ محلی + مهاجرت از کلید قدیمی v2.8.1
+        // (بازیابی اصلی از خریدهای باز بازار در connectBilling انجام می‌شود)
+        val savedOwned = sharedPrefs.getStringSet("owned_products", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (sharedPrefs.getBoolean("pack_10_aval_unlocked", false)) {
+            savedOwned += "10_aval" // دستهٔ اول در نسخهٔ قبلی با همین کلید ذخیره می‌شد
+        }
+        ownedProducts = savedOwned
+        sharedPrefs.edit().putStringSet("owned_products", savedOwned).apply()
+
+        // v2.8: اتصال بی‌صدا به پرداخت بازار + بازیابی خریدهای consume‌نشدهٔ قبلی
+        if (BazaarBilling.isBazaarInstalled(application)) {
+            connectBilling()
+        } else {
+            isBazaarAvailable = false
+        }
+
         viewModelScope.launch {
             repository.allProgress.collectLatest { progressList ->
                 val progressMap = progressList.associateBy { it.id }
@@ -231,21 +323,25 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // v2.7 — جدول‌های سروری: کشِ دیتابیس → state + آماده‌سازی پرداختِ بازار
+        // v3.2 — جدول‌های سروری: کشِ دیتابیس → state + آماده‌سازی پرداختِ بازار
         viewModelScope.launch {
             repository.remotePuzzles.collectLatest { list ->
                 _remotePuzzles.value = list
             }
         }
         lastCatalogSyncTime = repository.lastSyncTime()
-        BazaarBilling.ensureConfigured(application, repository.bazaarRsaKey())
+        CatalogBilling.ensureConfigured(application, repository.bazaarRsaKey())
     }
 
     // ───────────────────────── Navigation ─────────────────────────
+    fun navigateToHome() {
+        navigateTo(Screen.HOME)
+    }
+
     fun navigateTo(screen: Screen) {
         if (screen != Screen.HELP) previousScreen = currentScreen
         currentScreen = screen
-        // v2.7: با ورود به صفحهٔ جدول‌ها، کاتالوگِ سرور چک می‌شود (حداکثر هر ۱۰ دقیقه)
+        // v3.2: با ورود به صفحهٔ جدول‌ها، کاتالوگِ سرور چک می‌شود (حداکثر هر ۱۰ دقیقه)
         if (screen == Screen.PUZZLES) syncCatalog(manual = false)
         if (screen != Screen.GAME) {
             stopTimer()
@@ -258,9 +354,79 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         if (currentScreen == Screen.GAME && !isCompleted()) startTimer()
     }
 
+    // ── رکورد ۱۲۹ — اطلاعیه‌ها (پورت شرح v3.2.4؛ الگوی بزرگسال) ──
+    fun openNewsDetail(id: Int) {
+        com.aistudio.sharhdarmatn.online.NewsManager.loadDetail(id)
+        navigateTo(Screen.NEWS_DETAIL)
+    }
+
+    fun closeNewsDetail() {
+        navigateBack()
+    }
+
+    /** پروفایل عمومی بازیکن — بخش سوشال کامل در شرح پورت نشده؛ فعلاً بی‌عمل (کلیک نام/آواتار) */
+    fun openPublicProfile(deviceId: String, from: Screen) { }
+
+    // ── v2.66 — چالش ماهانهٔ نردبان کلمات (پورت شرح v3.2.4) ──
+    var challengeStageNo by mutableIntStateOf(1)
+        private set
+
+    /** باز کردن یک پله از نردبان؛ سرور فقط پلهٔ باز را می‌پذیرد. */
+    fun openChallengeStage(no: Int) {
+        challengeStageNo = no
+        // اگر پلهٔ مقصد در پنجرهٔ فعلی نیست، پنجرهٔ تازه دور همان پله گرفته می‌شود
+        val cm = com.aistudio.sharhdarmatn.online.ChallengeManager
+        if (cm.stages.none { it.no == no }) {
+            cm.loadStages((no - 15).coerceAtLeast(1), no + 15)
+        }
+        navigateTo(Screen.CHALLENGE_STAGE)
+    }
+
     fun handleBackPress(): Boolean {
         SoundManager.playClick()
         return when (currentScreen) {
+            Screen.ONLINE -> {
+                navigateToHome()
+                true
+            }
+            Screen.NEWS_DETAIL -> {          // رکورد ۱۲۹ — برگشت از متن کامل به لیست اطلاعیه‌ها
+                navigateTo(Screen.NEWS)
+                true
+            }
+            Screen.NEWS -> {                 // رکورد ۱۲۹ — برگشت به خانه
+                navigateTo(Screen.HOME)
+                true
+            }
+            Screen.CHALLENGE_INTRO -> {      // v2.66 — برگشت به خانه
+                navigateTo(Screen.HOME)
+                true
+            }
+            Screen.CHALLENGE_LADDER -> {     // v2.66 — برگشت به معرفی چالش
+                navigateTo(Screen.CHALLENGE_INTRO)
+                true
+            }
+            Screen.CHALLENGE_STAGE -> {      // v2.66 — برگشت به نردبان
+                navigateTo(Screen.CHALLENGE_LADDER)
+                true
+            }
+            Screen.DAILY_INTRO -> {
+                navigateTo(Screen.HOME)
+                true
+            }
+            Screen.DAILY_QUIZ -> {
+                // بازگشت وسط چالش = مصرف یکی از ۳ توقف (بار چهارم = «از بازی خارج شدید»)
+                val forced = com.aistudio.sharhdarmatn.data.DailyChallengeManager.onQuizBack()
+                if (!forced) navigateTo(Screen.HOME)
+                true
+            }
+            Screen.DAILY_RESULT -> {
+                navigateTo(Screen.HOME)
+                true
+            }
+            Screen.TRIVIA_TOPS -> {
+                navigateTo(Screen.HOME)
+                true
+            }
             Screen.HOME -> false // خروج پیش‌فرض سیستم
             Screen.PUZZLES -> {
                 navigateTo(Screen.HOME)
@@ -283,11 +449,21 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                 navigateBack()
                 true
             }
+            Screen.UNLOCK -> {
+                navigateBack()
+                true
+            }
         }
     }
 
     // ───────────────────────── شروع جدول ─────────────────────────
     fun startPuzzle(puzzle: SharhPuzzle) {
+        // v2.9: قفل دسته‌ها — ۸ جدول اول رایگان؛ بقیه با خرید دسته یا «باز کردن همهٔ دسته‌ها»
+        val puzzleIndex = com.aistudio.sharhdarmatn.data.SharhPuzzleData.puzzles.indexOf(puzzle)
+        if (isPuzzleLocked(puzzleIndex)) {
+            navigateTo(Screen.PUZZLES)
+            return
+        }
         activePuzzle = puzzle
         sharedPrefs.edit().putString("last_active_puzzle_id", puzzle.id).apply()
         showCompletedDialog = false
@@ -447,10 +623,24 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ───────────────────────── v2.7 — منطق جدول‌های سروری و خرید ─────────────────────────
+    /** شمارهٔ جدولِ فعال در فهرست (۱-بنیاد) — برای نمایشِ «جدول ۳» بدونِ لو رفتنِ نام */
+    fun currentPuzzleNumber(): Int =
+        activePuzzle?.let { p -> SharhPuzzleData.puzzles.indexOfFirst { it.id == p.id } + 1 } ?: 0
 
     /**
-     * سینک کاتالوگ از سرور (raw گیت‌هاب، fallback: jsDelivr).
+     * وقتی کاربر جدول را اسکرول/جابه‌جا می‌کند، نوارِ سؤال و کیبورد هر دو محو و
+     * اسلاتِ پایین به حالتِ عادی (تبلیغِ همسان) برمی‌گردد. از GameScreen/جدول صدا زده می‌شود.
+     */
+    fun hideKeyboard() {
+        if (isKeyboardVisible) isKeyboardVisible = false
+        if (isQuestionBarVisible) isQuestionBarVisible = false
+    }
+
+
+    // ───────────────────────── v3.2 — منطق جدول‌های سروری و خرید ─────────────────────────
+
+    /**
+     * سینک کاتالوگ از سرور (raw گیت‌هاب → jsDelivr → میرور سرور ایران).
      *  • خودکار: در ورود به صفحهٔ جدول‌ها، حداکثر هر ۱۰ دقیقه یک بار
      *  • دستی: دکمهٔ تازه‌سازی در سربرگِ «جدول‌های جدید»
      * قیمت/SKU/عکس/ویدیو تازه می‌شود؛ وضعیتِ خریدِ کاربر (owned) محفوظ می‌ماند.
@@ -466,32 +656,47 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                 // وضعیتِ خرید قبلی باید حفظ شود — REPLACE کل ردیف را بازنویسی می‌کند
                 val prevById = _remotePuzzles.value.associateBy { it.id }
                 val entries = result.entries.map { e ->
-                    val prev = prevById[e.id]
                     com.aistudio.sharhdarmatn.data.RemotePuzzleEntity(
                         id = e.id,
                         title = e.title,
                         price = e.price,
+                        originalPrice = e.originalPrice,
+                        discountPercent = e.discountPercent,
                         sku = e.sku,
                         imageUrl = e.imageUrl,
                         thumbUrl = e.thumbUrl,
                         videoUrl = e.videoUrl,
                         puzzleJson = e.puzzleJson,
                         sortOrder = e.sortOrder,
-                        owned = prev?.owned ?: false,
-                        purchaseToken = prev?.purchaseToken ?: "",
-                        purchasedAt = prev?.purchasedAt ?: 0L
+                        owned = prevById[e.id]?.owned ?: false,
+                        purchaseToken = prevById[e.id]?.purchaseToken ?: "",
+                        purchasedAt = prevById[e.id]?.purchasedAt ?: 0L
                     )
                 }
                 repository.replaceRemoteCatalog(entries)
                 repository.setBazaarRsaKey(result.rsaPublicKey)
+                val layoutJson = RemoteCatalog.layoutToJson(result.layout)
+                if (layoutJson.isNotEmpty()) repository.setCatalogLayoutJson(layoutJson)
+                // v3.5 — ویدیوهای پنل: فقط وقتی کلید «videos» در کاتالوگ هست جایگزین می‌شود
+                // (کاتالوگ قدیمی‌تر که این کلید را ندارد، دست‌نخورده می‌ماند) + دانلود بی‌صدا/حذف کش
+                if (result.videos != null) {
+                    repository.setVideosJson(RemoteCatalog.videosToJson(result.videos))
+                    val appCtx = getApplication<Application>()
+                    result.videos.forEach { (pid, vurl) ->
+                        if (vurl.isNotBlank()) VideoCache.ensure(appCtx, pid, vurl)
+                        else VideoCache.clear(appCtx, pid)
+                    }
+                }
                 repository.setLastSyncTime(System.currentTimeMillis())
                 withContext(Dispatchers.Main) {
+                    if (result.layout != null) catalogLayout = result.layout
+                    if (result.videos != null) videoOverrides = result.videos
                     remotePuzzleCache.clear()
                     lastCatalogSyncTime = repository.lastSyncTime()
                     catalogSyncState = "ok"
                     catalogSyncMessage = "همگام‌سازی شد — ${entries.size} جدول از سرور"
                     // کلید RSA (اگر در پنل تنظیم شده) ممکن است عوض شده باشد
-                    BazaarBilling.ensureConfigured(getApplication(), result.rsaPublicKey)
+                    CatalogBilling.ensureConfigured(getApplication(), result.rsaPublicKey)
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -525,24 +730,24 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         showBuyDialogFor = null
         catalogSyncState = "loading"
         catalogSyncMessage = ""
-        BazaarBilling.purchase(
+        CatalogBilling.purchase(
             activity = activity,
             productId = entity.sku,
             payload = entity.id
         ) { result ->
             when (result) {
-                is BazaarBilling.BillingResult.Success -> {
+                is CatalogBilling.BillingResult.Success -> {
                     viewModelScope.launch {
                         repository.markRemoteOwned(entity.id, result.purchaseToken)
                     }
                     catalogSyncState = "ok"
                     catalogSyncMessage = "خرید انجام شد — جدول باز شد؛ خوش بگذره!"
                 }
-                is BazaarBilling.BillingResult.Canceled -> {
+                is CatalogBilling.BillingResult.Canceled -> {
                     catalogSyncState = "ok"
                     catalogSyncMessage = "خرید لغو شد"
                 }
-                is BazaarBilling.BillingResult.Failed -> {
+                is CatalogBilling.BillingResult.Failed -> {
                     catalogSyncState = "error"
                     catalogSyncMessage = result.message
                 }
@@ -553,7 +758,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     /** بازیابی خریدها بعد از نصبِ دوبارهٔ اپ یا تعویض گوشی */
     fun restorePurchases() {
         catalogSyncState = "loading"
-        BazaarBilling.restore(
+        CatalogBilling.restore(
             onOwned = { pairs ->
                 viewModelScope.launch {
                     pairs.forEach { (sku, token) ->
@@ -601,7 +806,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
 
     /** یافتن جدول با id — داخلی یا سروری (برای «ادامهٔ جدول» صفحهٔ اول) */
     fun getPuzzleByIdAny(id: String): SharhPuzzle? {
-        SharhPuzzleData.getPuzzleById(id)?.let { return it }
+        SharhPuzzleData.puzzles.firstOrNull { it.id == id }?.let { return it }
         val entity = _remotePuzzles.value.firstOrNull { it.id == id } ?: return null
         return parseRemote(entity)
     }
@@ -613,19 +818,6 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         return if (idx >= 0) "جدول ${(idx + 1).toString().toPersianDigits()}" else p.title
     }
 
-    /** شمارهٔ جدولِ فعال در فهرست (۱-بنیاد) — برای نمایشِ «جدول ۳» بدونِ لو رفتنِ نام */
-    fun currentPuzzleNumber(): Int =
-        activePuzzle?.let { p -> SharhPuzzleData.puzzles.indexOfFirst { it.id == p.id } + 1 } ?: 0
-
-    /**
-     * وقتی کاربر جدول را اسکرول/جابه‌جا می‌کند، نوارِ سؤال و کیبورد هر دو محو و
-     * اسلاتِ پایین به حالتِ عادی (تبلیغِ همسان) برمی‌گردد. از GameScreen/جدول صدا زده می‌شود.
-     */
-    fun hideKeyboard() {
-        if (isKeyboardVisible) isKeyboardVisible = false
-        if (isQuestionBarVisible) isQuestionBarVisible = false
-    }
-
     // ───────────────────────── ورودی کی‌بورد ─────────────────────────
     fun normalizeCharForComparison(char: Char): Char = normalizePersianChar(char)
 
@@ -635,6 +827,13 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         if (activeRow == -1 || activeCol == -1 || isCompleted()) return
 
         SoundManager.playType()
+
+        // v2.6 — خانهٔ درستِ حل‌شده (تقاطع / راهنما / تایپ درست قبلی) دیگر تغییر نمی‌کند؛
+        // تایپ روی آن حرف را خراب نمی‌کند و مکان‌نما از رویش می‌پرد
+        if (isCellCorrect(activeRow, activeCol)) {
+            moveToNextCellInWord(word)
+            return
+        }
 
         val normalized = normalizeCharForComparison(char)
         val idx = puzzle.flatIndex(activeRow, activeCol)
@@ -659,30 +858,48 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         val idx = puzzle.flatIndex(activeRow, activeCol)
         val newList = userGridInputs.toMutableList()
 
+        // v2.6 — خانهٔ درستِ حل‌شده با بک‌اسپیس هم پاک نمی‌شود؛ فقط مکان‌نما به عقب می‌رود
+        if (isCellCorrect(activeRow, activeCol)) {
+            val posInWord = word.cells.indexOf(activeRow to activeCol)
+            if (posInWord > 0) {
+                val (pr, pc) = word.cells[posInWord - 1]
+                activeRow = pr
+                activeCol = pc
+            }
+            return
+        }
+
         if (userGridInputs[idx] != ' ') {
             newList[idx] = ' '
             userGridInputs = newList
         } else {
-            // برگرد به خانهٔ قبلی لاین و آن را پاک کن
+            // برگرد به خانهٔ قبلی لاین و آن را پاک کن — مگر اینکه درستِ حل‌شده باشد
             val posInWord = word.cells.indexOf(activeRow to activeCol)
             if (posInWord > 0) {
                 val (pr, pc) = word.cells[posInWord - 1]
                 activeRow = pr
                 activeCol = pc
                 val pidx = puzzle.flatIndex(pr, pc)
-                newList[pidx] = ' '
-                userGridInputs = newList
+                if (!isCellCorrect(pr, pc)) {
+                    newList[pidx] = ' '
+                    userGridInputs = newList
+                }
             }
         }
         saveCurrentProgress()
     }
 
     private fun moveToNextCellInWord(word: SharhWord) {
+        // v2.6 — از خانه‌های درستِ حل‌شدهٔ لاین رد شو و در اولین خانهٔ خالی/غلط توقف کن
+        // (خانهٔ آخرِ لاین هم دیگر از آن جلوتر نمی‌رود)
         val posInWord = word.cells.indexOf(activeRow to activeCol)
-        if (posInWord >= 0 && posInWord < word.cells.size - 1) {
-            val (nr, nc) = word.cells[posInWord + 1]
+        var pos = posInWord
+        while (pos >= 0 && pos < word.cells.size - 1) {
+            pos++
+            val (nr, nc) = word.cells[pos]
             activeRow = nr
             activeCol = nc
+            if (!isCellCorrect(nr, nc)) return
         }
     }
 
@@ -953,8 +1170,247 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // ───────────────────────── سکه‌ها ─────────────────────────
+
+    // ── فروشگاه سکه (پرداخت درون‌برنامه‌ای بازار — v2.8) ──
+
+    fun dismissShopResultDialog() {
+        showShopResultDialog = false
+    }
+
+    /** اتصال به سرویس پرداخت بازار (در init و دکمهٔ «تلاش مجدد» فروشگاه) */
+    fun connectBilling() {
+        if (isBillingConnected || isBillingConnecting) return
+        val app = getApplication<Application>()
+        if (!BazaarBilling.isBazaarInstalled(app)) {
+            isBazaarAvailable = false
+            return
+        }
+        isBazaarAvailable = true
+        isBillingConnecting = true
+        BazaarBilling.connect(app) { state ->
+            isBillingConnecting = false
+            isBillingConnected = state == ConnectionState.Connected
+            if (isBillingConnected) {
+                loadSkuPrices()
+                restorePurchases(showDialog = false)
+            }
+        }
+    }
+
+    private fun loadSkuPrices() {
+        BazaarBilling.querySkuPrices(
+            productIds = activeProductIds(),
+            // v3.2.5 — قیمتِ استور ریالی است؛ همه‌جا به تومان یکدست می‌شود
+            // (SKUِ ناتجزیه‌پذیر حذف می‌شود تا UI به پیش‌فرضِ تومانی خودش برگردد)
+            onResult = { map ->
+                skuPrices = map.mapNotNull { (sku, raw) ->
+                    bazaarPriceToToman(raw)?.let { sku to it }
+                }.toMap()
+            },
+            onFailed = { it.printStackTrace() }
+        )
+    }
+
+    /**
+     * خرید یک محصول غیرمصرف‌شدنی (دستهٔ ۱۰تایی یا «باز کردن همهٔ دسته‌ها»)؛
+     * consume نمی‌شود تا در نصب دوبارهٔ برنامه با queryPurchases بازیابی شود.
+     */
+    fun buyProduct(activity: ComponentActivity, productId: String) {
+        if (purchaseInFlight) return
+        SoundManager.playClick()
+        if (!isBillingConnected) {
+            // v2.9.1: اتصال برقرار نیست — تلاش برای اتصال + پیام واضح (دکمهٔ خرید نباید بی‌اثر باشد)
+            connectBilling()
+            shopDialogTitle = "اتصال به بازار"
+            shopDialogContent = "اتصال به پرداخت بازار برقرار نشد. اینترنت را بررسی کنید و چند لحظه بعد دوباره دکمهٔ خرید را بزنید؛ اگر برنامهٔ بازار نصب نیست، ابتدا آن را نصب و وارد حساب شوید."
+            showShopResultDialog = true
+            return
+        }
+        purchaseInFlight = true
+        BazaarBilling.purchase(
+            activity = activity,
+            productId = productId,
+            onFlowBegan = { /* صفحهٔ پرداخت بازار باز شد */ },
+            onFlowFailed = { throwable ->
+                purchaseInFlight = false
+                throwable.printStackTrace()
+                shopDialogTitle = "باز کردن بازار ناموفق بود"
+                shopDialogContent = "برنامهٔ بازار باز نشد؛ مطمئن شوید بازار نصب و به‌روز است."
+                showShopResultDialog = true
+            },
+            onSuccess = { purchaseInfo ->
+                purchaseInFlight = false
+                processUnlockPurchase(purchaseInfo, showResult = true)
+            },
+            onCanceled = {
+                purchaseInFlight = false
+                shopDialogTitle = "خرید لغو شد"
+                shopDialogContent = "پرداخت انجام نشد؛ جدول‌ها باز نشدند."
+                showShopResultDialog = true
+            },
+            onFailed = { throwable ->
+                purchaseInFlight = false
+                throwable.printStackTrace()
+                shopDialogTitle = "خطا در پرداخت"
+                shopDialogContent = "مشکلی در فرایند پرداخت پیش آمد. لطفاً دوباره تلاش کنید."
+                showShopResultDialog = true
+            }
+        )
+    }
+
+    /** بازیابی همهٔ خریدهای غیرمصرف‌شدنی — مثلاً بعد از نصب دوبارهٔ برنامه */
+    fun restorePurchases(showDialog: Boolean = true) {
+        if (!isBillingConnected) {
+            if (showDialog) connectBilling()
+            return
+        }
+        purchaseInFlight = true
+        BazaarBilling.queryPurchases(
+            onResult = { purchases ->
+                purchaseInFlight = false
+                val ownedNow = purchases.filter {
+                    it.purchaseState == PurchaseState.PURCHASED &&
+                        it.productId in activeProductIds()
+                }.map { it.productId }.toSet()
+                val newOnes = ownedNow - ownedProducts
+                if (newOnes.isNotEmpty()) persistOwnedProducts(ownedProducts + newOnes)
+                if (showDialog) {
+                    if (newOnes.isNotEmpty()) {
+                        shopDialogTitle = "بازیابی انجام شد"
+                        shopDialogContent = "خریدهای شما بازیابی و فعال شد."
+                    } else if (ownedProducts.isNotEmpty()) {
+                        shopDialogTitle = "بازیابی خریدها"
+                        shopDialogContent = "خریدهای قبلی شما فعال است."
+                    } else {
+                        shopDialogTitle = "بازیابی خریدها"
+                        shopDialogContent = "خرید بازیابی‌نشده‌ای برای این حساب وجود ندارد."
+                    }
+                    showShopResultDialog = true
+                }
+            },
+            onFailed = { throwable ->
+                purchaseInFlight = false
+                throwable.printStackTrace()
+                if (showDialog) {
+                    shopDialogTitle = "بازیابی ناموفق"
+                    shopDialogContent = "اتصال به پرداخت بازار برقرار نشد؛ بعداً دوباره تلاش کنید."
+                    showShopResultDialog = true
+                }
+            }
+        )
+    }
+
+    /**
+     * پردازش رسید خرید: اگر مطابق یکی از محصولات فعال و خرید موفق باشد، به
+     * ownedProducts اضافه می‌شود. محصول غیرمصرف‌شدنی است و consume نمی‌شود تا
+     * در خریدهای باز باقی بماند و بعداً با queryPurchases بازیابی شود.
+     */
+    private fun processUnlockPurchase(info: PurchaseInfo, showResult: Boolean) {
+        if (info.purchaseState == PurchaseState.PURCHASED &&
+            info.productId in activeProductIds()
+        ) {
+            val isNew = info.productId !in ownedProducts
+            if (isNew) persistOwnedProducts(ownedProducts + info.productId)
+            if (showResult && isNew) {
+                val unlockedName = if (info.productId == unlockAllConfig().productId) {
+                    "همهٔ دسته‌ها"
+                } else {
+                    activeBatches().firstOrNull { it.productId == info.productId }?.title ?: "دستهٔ موردنظر"
+                }
+                shopDialogTitle = "خرید موفق"
+                shopDialogContent = "$unlockedName برای شما باز شد. از بازی لذت ببرید!"
+                showShopResultDialog = true
+            }
+        }
+    }
+
+    /** ثبت محصولات خریداری‌شده در حافظهٔ محلی */
+    private fun persistOwnedProducts(value: Set<String>) {
+        ownedProducts = value
+        sharedPrefs.edit().putStringSet("owned_products", value).apply()
+    }
+
+    // ───────────────────────── v3.3.4 — چیدمان سروری لیست‌ها/قیمت‌ها/تخفیف‌ها ─────────────────────────
+
+    private val builtinIds: Set<String> by lazy { SharhPuzzleData.puzzles.map { it.id }.toSet() }
+
+    /** v3.5 — نظر پنل دربارهٔ ویدیوی جدول داخلی: null = پنل نظری ندارد (asset داخلی)؛
+     *  "" = صریحاً بدون ویدیو؛ دیگری = آدرس ویدیوی سروری */
+    fun serverVideoFor(id: String): String? = videoOverrides[id]
+
+    /** v3.5 — آدرس ویدیوی مؤثرِ جدولِ در حال بازی (پنل، بعد ویدیوی جدولِ سروری) */
+    fun activeVideoUrl(): String {
+        val p = activePuzzle ?: return ""
+        videoOverrides[p.id]?.let { return it }
+        return p.videoUrl
+    }
+
+    /** دسته‌های فعال: اگر پنل کاتالوگ چیدمان داده باشد از آن، وگرنه چیدمان پیش‌فرض اپ */
+    fun activeBatches(): List<BazaarBilling.PuzzleBatch> {
+        val L = catalogLayout ?: return BazaarBilling.puzzleBatches
+        val list = L.batches.mapIndexed { i, b ->
+            BazaarBilling.PuzzleBatch(
+                number = if (b.number > 0) b.number else i + 1,
+                title = b.title.ifBlank { "دستهٔ ${i + 1}" },
+                puzzleIds = b.puzzleIds.filter { it in builtinIds },
+                productId = b.productId
+            )
+        }.filter { it.puzzleIds.isNotEmpty() }
+        return if (list.isEmpty()) BazaarBilling.puzzleBatches else list
+    }
+
+    /** شناسهٔ جدول‌های رایگانِ بالای لیست (از چیدمان سروری، وگرنه پیش‌فرض) */
+    fun topFreeIds(): Set<String> {
+        val fromLayout = catalogLayout?.freeIds?.filter { it in builtinIds }.orEmpty()
+        return if (fromLayout.isNotEmpty()) fromLayout.toSet() else BazaarBilling.TOP_FREE_PUZZLE_IDS
+    }
+
+    /** قیمت/تخفیف/شناسهٔ خرید دسته از چیدمان سروری (اگر باشد) */
+    fun batchConfig(productId: String?): CatalogBatchConfig? =
+        catalogLayout?.batches?.firstOrNull { it.productId == productId }
+
+    /** قیمت/تخفیف/شناسهٔ خرید «باز کردن همهٔ دسته‌ها» */
+    fun unlockAllConfig(): CatalogBatchConfig =
+        catalogLayout?.unlockAll
+            ?: CatalogBatchConfig(0, "همهٔ دسته‌ها", BazaarBilling.UNLOCK_ALL_PRODUCT_ID, 80000)
+
+    /** همهٔ شناسه‌های محصول فعال (دسته‌ها + باز کردن همه) برای قیمت و بازیابی خرید */
+    fun activeProductIds(): List<String> =
+        (activeBatches().mapNotNull { it.productId } + unlockAllConfig().productId).distinct()
+
+    /** آیا این دسته باز است؟ (خرید همان دسته یا «باز کردن همهٔ دسته‌ها») */
+    fun isBatchUnlocked(batch: BazaarBilling.PuzzleBatch): Boolean {
+        if (unlockAllConfig().productId in ownedProducts) return true
+        return batch.productId != null && batch.productId in ownedProducts
+    }
+
+    /** آیا همهٔ دسته‌های دارای محصول باز شده‌اند؟ */
+    fun allBatchesOwned(): Boolean {
+        if (unlockAllConfig().productId in ownedProducts) return true
+        return activeBatches().all { it.productId == null || it.productId in ownedProducts }
+    }
+
+    /** تعداد جدول‌های پولی — شاملِ «باز کردن همهٔ دسته‌ها» */
+    fun paidPuzzleCount(): Int = activeBatches().sumOf { it.size }
+
+    /** وضعیت قفل جدول شمارهٔ index (۰-مبنا) — جدول‌هایِ رایگان + خریدِ دسته یا «همه» */
+    fun isPuzzleLocked(index: Int): Boolean {
+        val id = SharhPuzzleData.puzzles.getOrNull(index)?.id ?: return true
+        if (id in topFreeIds() || id in BazaarBilling.FREE_PUZZLE_IDS) return false
+        val batch = activeBatches().firstOrNull { id in it.puzzleIds } ?: return true
+        return !isBatchUnlocked(batch)
+    }
+
+    /** جایزهٔ تکمیل جدول (+۱۰۰) */
     fun awardGlobalBonusCoins() {
         globalBonusCoins += 100
+        sharedPrefs.edit().putInt("global_bonus_coins", globalBonusCoins).apply()
+    }
+
+    /** چالش تراویا: درست ۲+، هر دو غلط ۱−، جوایز ۳ نفر اول (همان الگوی جدول بزرگسال) */
+    fun addCoins(amount: Int) {
+        if (amount == 0) return
+        globalBonusCoins += amount
         sharedPrefs.edit().putInt("global_bonus_coins", globalBonusCoins).apply()
     }
 

@@ -6,10 +6,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -25,19 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.sharhdarmatn.data.SharhWord
 import com.aistudio.sharhdarmatn.data.normalizePersianChar
-import com.aistudio.sharhdarmatn.ui.theme.LocalDarkTheme
-import kotlinx.coroutines.delay
+import com.aistudio.sharhdarmatn.ui.theme.PersianDisplayFontFamily
 
-/**
- * کیبورد فارسی روی‌صفحه (بازطراحیِ v2.5 — قاعدهٔ کاربر):
- * «حالتِ کیبورد خوب نیست؛ دوطبقه باشه» → ۱۱ حرف در «دو طبقه» (۶ حرف ردیفِ اول +
- * ۵ حرف و کلیدِ حذف ردیفِ دوم) — کلیدها پهن‌تر و فونتِ بزرگ‌تر (۲۴sp).
- * حداکثر حروفِ یکتای جواب‌های بازی ۷ است، پس ۱۱ همیشه تمام حروفِ لاین را پوشش می‌دهد
- * (اگر روزی جوابی حروفِ یکتای بیشتری داشت، خودکار تعداد بیشتر می‌شود).
- * کلیدها ارتفاعِ پنلِ ثابتِ کیبورد (۱/۱۰ صفحه — هم‌اندازهٔ تبلیغِ همسان و نوارِ سؤال)
- * را بینِ دو ردیف تقسیم می‌کنند. کیبورد داخلِ «اسلاتِ ثابتِ» پایین صفحه جابه‌جا می‌شود:
- * کلیک روی لاین → کیبورد؛ کلیک روی خانهٔ سؤال → نوارِ سؤال؛ حالت عادی → تبلیغ همسان.
- */
 @Composable
 fun PersianOnScreenKeyboard(
     word: SharhWord? = null,
@@ -51,13 +43,8 @@ fun PersianOnScreenKeyboard(
             'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ک', 'گ', 'ل', 'م', 'ن', 'و', 'ه', 'ی'
         )
     }
-
-    // حروف خاص (همزه/اعراب/فاصله) که معادل نرمال ندارند؛ فقط اگر داخل جواب باشند کلید می‌گیرند.
     val specialAnswerChars = remember { setOf('ء', 'ّ', 'ً', ' ') }
 
-    // استخراج حروف یکتای جواب لاین فعال با همان نرمال‌سازیِ مقایسهٔ جواب، تا تضمین شود
-    // هر حرفی که خانه‌های این لاین لازم دارند حتماً روی کیبورد هست.
-    // (مثلاً جواب «آیفون» → کلید «ا» که با نرمال‌سازی «آ» گرید را می‌پوشاند)
     val answerChars = remember(word?.id, word?.word) {
         word?.word
             ?.map { char -> normalizePersianChar(char) }
@@ -65,7 +52,6 @@ fun PersianOnScreenKeyboard(
             ?.toSet() ?: emptySet()
     }
 
-    // تولید حروفِ کیبورد (v2.5): هدف ۱۱ حرف در دو طبقه — حداکثر حروفِ یکتای جواب‌ها ۷ است
     val targetCount = maxOf(11, answerChars.size)
     val keyboardLetters = remember(word?.id, word?.word) {
         val list = mutableListOf<Char>()
@@ -87,11 +73,10 @@ fun PersianOnScreenKeyboard(
         list.take(targetCount).shuffled(random)
     }
 
-    // v2.5: دو طبقه — ۱۱ کلیدِ حرف + کلیدِ حذف (پایانِ ردیفِ دوم)؛ فونتِ بزرگ‌تر
-    // ردیفِ اول ۶ حرف، ردیفِ دوم ۵ حرف + حذف → دو ردیفِ متقارنِ ۶تایی
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        // v3.5 — فاصلهٔ کمتر بین دکمه‌ها: حروفِ جا نمانده از فضای بین‌دکمه‌ای سود می‌برند
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         val rows = keyboardLetters.chunked(6)
         rows.forEachIndexed { index, rowChars ->
@@ -100,19 +85,20 @@ fun PersianOnScreenKeyboard(
                     .fillMaxWidth()
                     .weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 for (char in rowChars) {
                     KeyboardKey(char = char, onClick = { onCharTyped(char) }, modifier = Modifier.weight(1f))
                 }
-                // کلیدِ حذف فقط در انتهای ردیفِ آخر (سمتِ چپ در RTL)
                 if (index == rows.lastIndex) {
                     KeyboardActionKey(
-                        icon = Icons.Default.Close,
+                        icon = Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = "حذف حرف",
                         onClick = onBackspace,
                         modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                        color = Color(0xFFFEE2E2),
+                        lipColor = Color(0xFFFCA5A5),
+                        tint = Color(0xFFDC2626)
                     )
                 }
             }
@@ -122,45 +108,59 @@ fun PersianOnScreenKeyboard(
 
 @Composable
 fun KeyboardKey(char: Char, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    var isPressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (pressed) 0.91f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "KeyScale"
     )
+    val dropY by animateFloatAsState(
+        targetValue = if (pressed) 2.5f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "KeyDrop"
+    )
 
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            delay(65)
-            isPressed = false
-        }
-    }
-
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxHeight()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                translationY = dropY
             }
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+            .clip(shape)
+            .background(Color(0xFFB3CCE0))
             .clickable(
-                onClick = {
-                    isPressed = true
-                    onClick()
-                }
-            ),
-        contentAlignment = Alignment.Center
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
     ) {
-        Text(
-            text = if (char == ' ') "␣" else char.toString(),
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 2.5.dp)
+                .clip(shape)
+                .background(if (pressed) Color(0xFFE0F2FE) else Color.White)
+                .border(0.8.dp, Color(0xFFD6E6F2), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (char == ' ') "␣" else char.toString(),
+                fontFamily = PersianDisplayFontFamily,
+                fontSize = 21.sp,
+                // v3.5 — ارتفاع سطر کنترل‌شده: خط پیش‌فرض فونت فارسی بلندتر از
+                // باکس دکمه بود و حرف «جا نمی‌شد»/کلیپ می‌شد؛ حالا داخل جدول می‌نشیند
+                // و با padding پایین، کمی بالاتر از وسط می‌آید
+                lineHeight = 24.sp,
+                modifier = Modifier.padding(bottom = 3.dp),
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -170,45 +170,55 @@ fun KeyboardActionKey(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
+    color: Color = MaterialTheme.colorScheme.surface,
+    lipColor: Color = Color(0xFFB3CCE0),
+    tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    var isPressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (pressed) 0.91f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "ActionKeyScale"
     )
+    val dropY by animateFloatAsState(
+        targetValue = if (pressed) 2.5f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "ActionKeyDrop"
+    )
 
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            delay(65)
-            isPressed = false
-        }
-    }
-
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxHeight()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                translationY = dropY
             }
-            .clip(RoundedCornerShape(8.dp))
-            .background(color)
-            .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+            .clip(shape)
+            .background(lipColor)
             .clickable(
-                onClick = {
-                    isPressed = true
-                    onClick()
-                }
-            ),
-        contentAlignment = Alignment.Center
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-            modifier = Modifier.size(26.dp)
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 2.5.dp)
+                .clip(shape)
+                .background(color)
+                .border(0.8.dp, lipColor.copy(alpha = 0.6f), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }

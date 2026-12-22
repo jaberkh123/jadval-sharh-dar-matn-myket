@@ -5,5 +5,5 @@
     android:id="@+id/native_ad_view"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    app:placement_id="b8cc6afd-4ae6-4d7e-90af-b1863f311e53"
+    app:placement_id="be8b2574-58ec-4f57-80ae-c73041f2469d"
     app:adivery_native_ad_layout="@layout/adivery_native_ad" />

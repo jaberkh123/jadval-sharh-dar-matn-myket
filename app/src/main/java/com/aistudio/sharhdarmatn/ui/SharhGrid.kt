@@ -7,13 +7,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,23 +31,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import com.aistudio.sharhdarmatn.data.SharhCell
 import com.aistudio.sharhdarmatn.data.SharhCellType
+import com.aistudio.sharhdarmatn.data.VideoContent
 import com.aistudio.sharhdarmatn.ui.theme.CorrectLight
 import com.aistudio.sharhdarmatn.ui.theme.CorrectTextLight
 import com.aistudio.sharhdarmatn.ui.theme.EmptyCellLight
@@ -60,14 +67,14 @@ import kotlin.math.roundToInt
 // در v1.4 فقط تکه‌های نام نارنجی می‌شد و کاربر گفت «فقط یکی یا دو تا نارنجی میشن»)
 // قاعدهٔ v1.8: فلش‌ها بیرونِ خانه و چسبیده به دیواره رسم می‌شوند تا کلِ فضای خانه
 // به متنِ سؤال برسد؛ فونت سؤال +۲ واحد؛ پدینگِ لبه‌ها کمتر؛ جداکننده آبیِ هاشوردار.
-val ClueCellBg = Color(0xFFBDE0FE)      // آبیِ پاستلی سرنخ
-val SplitClueCellBg = Color(0xFFCDB4DB) // بنفشِ پاستلی سرنخ دوسؤالی (بدونِ استفاده — از v1.7 همه سرنخ‌ها آبی‌اند)
-val ClueTextColor = Color(0xFF1A1A2E)
-val ArrowColor = Color(0xFF03045E)
+val ClueCellBg = Color(0xFFD6EEFF)      // آبیِ روشن و تمیز سرنخ
+val SplitClueCellBg = Color(0xFFCDB4DB) // بدونِ استفاده — همه سرنخ‌ها آبی‌اند
+val ClueTextColor = Color(0xFF0F2537)
+val ArrowColor = Color(0xFF034E8C)
 
-// خانهٔ جداکنندهٔ «آبیِ هاشوردار» — قاعدهٔ کاربر v1.8 (جای مشکیِ توپ)
-val BlockBgLight = Color(0xFFD8EAF9)     // زمینهٔ آبیِ روشن
-val BlockHatchLight = Color(0xFF85B3DE)  // خط‌های هاشورِ مورب
+// خانهٔ جداکنندهٔ «آبیِ هاشوردار»
+val BlockBgLight = Color(0xFFE6F1FA)     // زمینهٔ آبیِ روشن‌تر و مرتب
+val BlockHatchLight = Color(0xFF9AC2E6)  // خط‌های هاشورِ مورب
 val BlockBgDark = Color(0xFF1B3A57)      // نسخهٔ تیره
 val BlockHatchDark = Color(0xFF3F6B94)
 
@@ -97,12 +104,13 @@ fun SharhGrid(
 ) {
     val puzzle = viewModel.activePuzzle ?: return
 
-    // زوم پیوسته (۱ تا ۲٫۵ برابر)
+    // v3.2.2: زوم پیوسته (۱ تا ۳ برابر — قاعدهٔ کاربر: سقف ۳۰۰٪)
     var zoomF by remember(puzzle.id) { mutableFloatStateOf(1f) }
 
     val hScroll = rememberScrollState()
     val vScroll = rememberScrollState()
     val density = LocalDensity.current
+    val context = LocalContext.current
 
     val word = viewModel.activeWord
     val highlightedCells = remember(word) { word?.cells?.toHashSet() ?: emptySet() }
@@ -114,42 +122,47 @@ fun SharhGrid(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(
-                            color = Color.White.copy(alpha = 0.95f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    androidx.compose.material3.IconButton(
-                        onClick = { zoomF = (((zoomF * 100f).roundToInt() - 20).coerceAtLeast(100)) / 100f },
-                        enabled = zoomF > 1.01f,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Text("−", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
-                            color = if (zoomF > 1.01f) MaterialTheme.colorScheme.primary else Color.Gray)
-                    }
-                    Text(
-                        text = "${(zoomF * 100f).roundToInt().toString().toPersianDigits()}٪",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White,
+                    shadowElevation = 2.dp,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                     )
-                    androidx.compose.material3.IconButton(
-                        onClick = { zoomF = (((zoomF * 100f).roundToInt() + 20).coerceAtMost(250)) / 100f },
-                        enabled = zoomF < 2.49f,
-                        modifier = Modifier.size(28.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     ) {
-                        Text("+", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
-                            color = if (zoomF < 2.49f) MaterialTheme.colorScheme.primary else Color.Gray)
+                        androidx.compose.material3.IconButton(
+                            onClick = { zoomF = (((zoomF * 100f).roundToInt() - 20).coerceAtLeast(100)) / 100f },
+                            enabled = zoomF > 1.01f,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Text("−", fontSize = 17.sp, fontWeight = FontWeight.Black,
+                                color = if (zoomF > 1.01f) MaterialTheme.colorScheme.primary else Color.LightGray)
+                        }
+                        Text(
+                            text = "${(zoomF * 100f).roundToInt().toString().toPersianDigits()}٪",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        androidx.compose.material3.IconButton(
+                            onClick = { zoomF = (((zoomF * 100f).roundToInt() + 20).coerceAtMost(300)) / 100f },
+                            enabled = zoomF < 2.99f,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Text("+", fontSize = 17.sp, fontWeight = FontWeight.Black,
+                                color = if (zoomF < 2.99f) MaterialTheme.colorScheme.primary else Color.LightGray)
+                        }
                     }
                 }
             }
@@ -157,7 +170,8 @@ fun SharhGrid(
             Text(
                 text = "پینچ دو انگشت هم کار می‌کند",
                 fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                fontFamily = PersianFontFamily,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
             )
         }
 
@@ -282,28 +296,68 @@ fun SharhGrid(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
                     modifier = containerModifier
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.background)
+                        .border(2.dp, Color.White, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(
-                                if (isScrollableActive) {
-                                    Modifier
-                                        .pointerInput(puzzle.id) {
-                                            // پینچ‌زوم + درگ (اسکرول) — هر دو کیبورد را محو می‌کنند
-                                            detectTransformGestures { centroid, pan, gestureZoom, _ ->
-                                                if (pan != Offset.Zero || gestureZoom != 1f) {
-                                                    onUserManualScroll()
-                                                    viewModel.hideKeyboard()
-                                                }
-                                                if (gestureZoom != 1f) {
+                            .pointerInput(puzzle.id) {
+                                // v2.9.5 فیکسِ ریشه‌ایِ پینچ‌زوم:
+                                // دتکتورِ دستی در فازِ Initial — یعنی «قبل از» فرزندان.
+                                // detectTransformGestures در فازِ Main گوش می‌داد و به‌محضِ
+                                // consumed شدنِ حتی یک رویداد (downِ خانه‌های clickable) کلِ
+                                // ژست را «لغوشده» تلقی و نادیده می‌گرفت → پینچ عملاً هیچ
+                                // وقت اجرا نمی‌شد. این‌جا در Initial-pass به همهٔ رویدادها
+                                // دسترسی مستقیم داریم و فقط حرکت‌ها را مصرف می‌کنیم تا
+                                // کلیکِ اشتباهِ خانه‌ها وسطِ پینچ رخ ندهد.
+                                val baseCellPx = baseCell.toPx()
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    var pinching = false
+                                    // v2.9.9: پنِ تک‌انگشتیِ بعد از زوم — جمعِ حرکت برای
+                                    // تشخیصِ عبور از touch-slop (تا کلیکِ خانه‌ها سالم بماند)
+                                    var panning = false
+                                    var dragX = 0f; var dragY = 0f
+                                    val slopPx = viewConfiguration.touchSlop
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (pressedCount >= 2) pinching = true
+                                        if (pinching) {
+                                            // محاسبهٔ دستیِ زوم/پن/مرکز — مستقل از نسخهٔ Compose
+                                            // (calculateZoom/pan/centroid در این نسخه import ندارند)
+                                            val pressed = event.changes.filter { it.pressed }
+                                            val zoomChange = if (pressed.size >= 2) {
+                                                val dx = pressed[0].position.x - pressed[1].position.x
+                                                val dy = pressed[0].position.y - pressed[1].position.y
+                                                val pdx = pressed[0].previousPosition.x - pressed[1].previousPosition.x
+                                                val pdy = pressed[0].previousPosition.y - pressed[1].previousPosition.y
+                                                val d = kotlin.math.hypot(dx, dy)
+                                                val pd = kotlin.math.hypot(pdx, pdy)
+                                                if (pd > 1f) d / pd else 1f
+                                            } else 1f
+                                            var panPx = 0f; var panPy = 0f
+                                            for (pc in pressed) {
+                                                panPx += pc.position.x - pc.previousPosition.x
+                                                panPy += pc.position.y - pc.previousPosition.y
+                                            }
+                                            val panChange = if (pressed.isEmpty()) Offset.Zero
+                                            else Offset(panPx / pressed.size, panPy / pressed.size)
+                                            if (zoomChange != 1f || panChange != Offset.Zero) {
+                                                // ── زوم: بزرگ‌نمایی حولِ نقطهٔ لمس ──
+                                                if (zoomChange != 1f) {
                                                     val oldZoom = zoomF
-                                                    val newZoom = (oldZoom * gestureZoom).coerceIn(1f, 2.5f)
+                                                    // v3.2.1: سقفِ زوم تا ۳۰۰٪ (قاعدهٔ کاربر)
+                                                    val newZoom = (oldZoom * zoomChange).coerceIn(1f, 3f)
                                                     if (newZoom != oldZoom) {
-                                                        val baseCellPx = baseCell.toPx()
+                                                        val centroid = if (pressed.isEmpty()) Offset.Zero else {
+                                                            var cx = 0f; var cy = 0f
+                                                            for (pc in pressed) { cx += pc.position.x; cy += pc.position.y }
+                                                            Offset(cx / pressed.size, cy / pressed.size)
+                                                        }
                                                         val contentX = centroid.x + hScroll.value
                                                         val contentY = centroid.y + vScroll.value
                                                         val ratio = newZoom / oldZoom
@@ -314,18 +368,56 @@ fun SharhGrid(
                                                         zoomF = newZoom
                                                         hScroll.dispatchRawDelta(targetX - hScroll.value)
                                                         vScroll.dispatchRawDelta(targetY - vScroll.value)
+                                                        onUserManualScroll()
+                                                        viewModel.hideKeyboard()
                                                     }
                                                 }
-                                                if (pan != Offset.Zero) {
-                                                    hScroll.dispatchRawDelta(-pan.x)
-                                                    vScroll.dispatchRawDelta(-pan.y)
+                                                // ── پن/درگ: فقط وقتی محتوا واقعاً بزرگ‌تر از دید است
+                                                //    (از zoomF زنده محاسبه می‌شود تا مقدارِ کهنه نخوانیم) ──
+                                                val gridWpx = baseCellPx * zoomF * puzzle.cols
+                                                val gridHpx = baseCellPx * zoomF * puzzle.rows
+                                                val scrollableNow =
+                                                    gridWpx > viewportWpx || gridHpx > viewportHpx || zoomF > 1.001f
+                                                if (panChange != Offset.Zero && scrollableNow) {
+                                                    hScroll.dispatchRawDelta(-panChange.x)
+                                                    vScroll.dispatchRawDelta(-panChange.y)
+                                                    onUserManualScroll()
+                                                    viewModel.hideKeyboard()
+                                                }
+                                                // بلعیدنِ حرکت‌ها در فازِ Initial → دتکتورهای تپِ
+                                                // خانه‌ها وسطِ پینچ فعال نمی‌شوند؛ پایین‌ها مصرف
+                                                // نمی‌شوند تا لمسِ سادهٔ بعد از زوم، کلیک بماند
+                                                event.changes.forEach {
+                                                    if (it.positionChanged()) it.consume()
+                                                }
+                                            }
+                                        } else if (pressedCount == 1) {
+                                            // v2.9.9: درگِ تک‌انگشتی وقتی محتوا از دید بزرگ‌تر است
+                                            // (بعد از زوم یا سرریزِ طبیعی) — فقط بعد از touch-slop
+                                            // شروع می‌شود تا لمسِ بی‌حرکت، کلیکِ خانه بماند
+                                            val gridWpx = baseCellPx * zoomF * puzzle.cols
+                                            val gridHpx = baseCellPx * zoomF * puzzle.rows
+                                            if (zoomF > 1.001f || gridWpx > viewportWpx || gridHpx > viewportHpx) {
+                                                val change = event.changes.first { it.pressed }
+                                                val drag = change.position - change.previousPosition
+                                                dragX += drag.x
+                                                dragY += drag.y
+                                                if (!panning &&
+                                                    (kotlin.math.abs(dragX) > slopPx || kotlin.math.abs(dragY) > slopPx)
+                                                ) panning = true
+                                                if (panning && drag != Offset.Zero) {
+                                                    hScroll.dispatchRawDelta(-drag.x)
+                                                    vScroll.dispatchRawDelta(-drag.y)
+                                                    onUserManualScroll()
+                                                    viewModel.hideKeyboard()
+                                                    change.consume()
                                                 }
                                             }
                                         }
-                                } else {
-                                    Modifier
+                                        if (event.changes.none { it.pressed }) break
+                                    }
                                 }
-                            )
+                            }
                     ) {
                         // محتوای اسکرول‌پذیر: «جدول + عکس»؛
                         // CenterHorizontally تا جدولِ باریک‌تر از صفحه وسط‌چین بماند
@@ -426,9 +518,61 @@ fun SharhGrid(
                         }
 
                         // ───── عکس موضوعی جدول (با برش مرکزی — نسبت عکس همیشه حفظ می‌شود) ─────
-                        // v2.7: جدول‌های سروری عکس را از URL می‌گیرند (Coil)؛ داخلی‌ها از drawable
-                        val photoPainter = if (puzzle.hasPhoto) puzzlePhotoPainterFor(puzzle) else null
-                        if (photoPainter != null) {
+                        val photoPainter = if (puzzle.hasPhoto) puzzlePhotoPainter(puzzle.photoResName) else null
+                        // v3.0.0: اگر این جدول ویدیو داشته باشد، به‌جای عکس «علامتِ پخش» می‌نشیند؛
+                        // کلیک روی آن، پخش‌کنندهٔ تمام‌صفحه را باز می‌کند
+                        // v3.5: اولویت با ویدیوی پنل (serverVideo)؛ "" یعنی حذف‌شده → هیچ علامتی
+                        val serverVideo = viewModel.serverVideoFor(puzzle.id)
+                        val videoAsset = remember(puzzle.id, serverVideo) {
+                            if (serverVideo == null) VideoContent.videoAssetFor(context, puzzle.id) else null
+                        }
+                        val videoUrl = serverVideo?.takeIf { it.isNotBlank() }
+                        // v3.0.1: علامتِ ویدیو فقط وقتی photoRect معتبر است (وگرنه clamp نکنیم —
+                        // جدولِ ویدیودارِ بدونِ ناحیهٔ عکس فقط با پیش‌نمایشِ لیستِ دسته‌ها پخش می‌شود)
+                        if ((videoAsset != null || videoUrl != null) && puzzle.photoRect.size == 4) {
+                            val rect = puzzle.photoRect
+                            var showVideo by remember(puzzle.id) { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = cellSize * rect[2], y = cellSize * rect[0])
+                                    .size(width = cellSize * (rect[3] - rect[2] + 1), height = cellSize * (rect[1] - rect[0] + 1))
+                                    .background(Color(0xFF03045E).copy(alpha = 0.88f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                    .clickable { showVideo = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(cellSize * 0.85f)
+                                        .background(Color.White.copy(alpha = 0.22f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = "پخشِ ویدیو",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(cellSize * 0.55f)
+                                    )
+                                }
+                                Text(
+                                    text = "ویدیو",
+                                    fontSize = (cellSize.value * 0.28f).coerceAtMost(16f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontFamily = PersianFontFamily,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = cellSize * 0.08f)
+                                )
+                            }
+                            if (showVideo) {
+                                val url = videoUrl
+                                when {
+                                    url != null -> RemoteVideoPlayerDialog(url = url, onDismiss = { showVideo = false }, cacheId = puzzle.id)
+                                    videoAsset != null -> VideoPlayerDialog(assetFileName = videoAsset) { showVideo = false }
+                                }
+                            }
+                        } else if (photoPainter != null) {
                             val rect = puzzle.photoRect
                             Image(
                                 painter = photoPainter,
@@ -592,15 +736,7 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
         SharhCellType.CLUE -> {
             val text = if (cell.hasArrowH) cell.clueH else cell.clueV
             if (text.isNotEmpty()) {
-                // قاعدهٔ کاربر v2.6: متنِ سؤال باید «کامل» داخلِ خانه جا شود؛ اگر جا نشد
-                // فونت قدم‌به‌قدم کوچک می‌شود (سنجشِ واقعی متن، نه حدسِ طول)
-                val fs = autoFitClueFontSize(
-                    text = text,
-                    boxWidth = cellSize * (1f - 0.05f - 0.04f),
-                    boxHeight = cellSize * (1f - 0.03f - 0.04f),
-                    startSp = clueFontSize(text.length, cellSize).value,
-                    lineHeightFactor = 1.25f
-                )
+                val fs = clueFontSize(text.length, cellSize)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -614,15 +750,14 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    // v3.2.1: شِرینکِ خودکار — قاعدهٔ کاربر «سؤال کاملاً در جایگاهش»:
+                    // اگر متن بعد از شکستنِ خطوط در خانه جا نشد، فونت تا جا شدنِ کامل کوچک می‌شود
+                    AutoFitClueText(
                         text = text,
-                        color = textColor,
-                        fontSize = fs,
-                        lineHeight = fs * 1.25f,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PersianFontFamily,
-                        textAlign = TextAlign.Center,
-                        style = TextStyle(textDirection = TextDirection.Content)
+                        baseSize = fs,
+                        lineHeightFactor = 1.25f,
+                        textColor = textColor,
+                        cellSize = cellSize
                     )
                 }
             }
@@ -643,23 +778,12 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (cell.clueH.isNotEmpty()) {
-                        // قاعدهٔ v2.6: فونتِ نیمهٔ بالا هم با سنجشِ واقعی تا «کامل جا شدن» کوچک می‌شود
-                        val fs = autoFitClueFontSize(
+                        AutoFitClueText(
                             text = cell.clueH,
-                            boxWidth = cellSize * (1f - 0.05f - 0.03f),
-                            boxHeight = cellSize * (0.5f - 0.02f - 0.01f),
-                            startSp = clueFontSize(cell.clueH.length, cellSize).value * 0.92f,
-                            lineHeightFactor = 1.22f
-                        )
-                        Text(
-                            text = cell.clueH,
-                            color = textColor,
-                            fontSize = fs,
-                            lineHeight = fs * 1.22f,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PersianFontFamily,
-                            textAlign = TextAlign.Center,
-                            style = TextStyle(textDirection = TextDirection.Content)
+                            baseSize = clueFontSize(cell.clueH.length, cellSize) * 0.92f,
+                            lineHeightFactor = 1.22f,
+                            textColor = textColor,
+                            cellSize = cellSize
                         )
                     }
                 }
@@ -676,23 +800,12 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (cell.clueV.isNotEmpty()) {
-                        // قاعدهٔ v2.6: فونتِ نیمهٔ پایین هم با سنجشِ واقعی تا «کامل جا شدن» کوچک می‌شود
-                        val fs = autoFitClueFontSize(
+                        AutoFitClueText(
                             text = cell.clueV,
-                            boxWidth = cellSize * (1f - 0.03f - 0.03f),
-                            boxHeight = cellSize * (0.5f - 0.01f - 0.04f),
-                            startSp = clueFontSize(cell.clueV.length, cellSize).value * 0.92f,
-                            lineHeightFactor = 1.22f
-                        )
-                        Text(
-                            text = cell.clueV,
-                            color = textColor,
-                            fontSize = fs,
-                            lineHeight = fs * 1.22f,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PersianFontFamily,
-                            textAlign = TextAlign.Center,
-                            style = TextStyle(textDirection = TextDirection.Content)
+                            baseSize = clueFontSize(cell.clueV.length, cellSize) * 0.92f,
+                            lineHeightFactor = 1.22f,
+                            textColor = textColor,
+                            cellSize = cellSize
                         )
                     }
                 }
@@ -704,6 +817,38 @@ private fun SharhCellContent(cell: SharhCell, cellSize: Dp, textColor: Color) {
         }
         else -> {}
     }
+}
+
+/**
+ * v3.2.1 — متن سرنخ با شِرینکِ خودکار (قاعدهٔ کاربر: «سؤال کاملاً در جایگاهش مشخص باشد»).
+ * در اولین اندازه‌گیری اگر متن از کادرِ خانه بیرون زد (hasVisualOverflow)، فونت ۱۰٪
+ * کوچک می‌شود و دوباره اندازه‌گیری می‌شود تا کلِ سؤال داخلِ خانه جا شود. کفِ
+ * کوچک‌سازی 0.5f است تا فونت هرگز ناخوانا نشود. کلیدِ remember روی متن و اندازهٔ
+ * خانه است، پس با هر تغییرِ محتوا یا زوم، از اندازهٔ پایه دوباره شروع می‌شود.
+ */
+@Composable
+private fun AutoFitClueText(
+    text: String,
+    baseSize: androidx.compose.ui.unit.TextUnit,
+    lineHeightFactor: Float,
+    textColor: Color,
+    cellSize: Dp
+) {
+    var shrink by remember(text, cellSize) { mutableFloatStateOf(1f) }
+    Text(
+        text = text,
+        color = textColor,
+        fontSize = baseSize * shrink,
+        lineHeight = baseSize * lineHeightFactor * shrink,
+        fontWeight = FontWeight.Bold,
+        fontFamily = PersianFontFamily,
+        textAlign = TextAlign.Center,
+        softWrap = true,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && shrink > 0.5f) shrink *= 0.9f
+        },
+        style = TextStyle(textDirection = TextDirection.Content)
+    )
 }
 
 /**
@@ -720,57 +865,6 @@ private fun clueFontSize(len: Int, cellSize: Dp): androidx.compose.ui.unit.TextU
     }
     // +۲sp روی مقدار عددی (TextUnit در این نسخهٔ Compose عملگر + برای TextUnit ندارد)
     return ((cellSize.value * factor) + 2f).sp
-}
-
-/**
- * قاعدهٔ کاربر v2.6 — «متنِ سؤال باید کامل در خانه جا شود؛ اگر لازم شد فونت کوچک شود»:
- * اوکت‌های تخمینیِ [clueFontSize] برای متن‌های بلند و خانه‌های کوچک خطا دارد و متن
- * سرریز می‌شود؛ پس این‌جا متنِ واقعی با [rememberTextMeasurer] در کادرِ خانه سنجیده
- * می‌شود و اگر سرریز داشت، فونت ۰٫۵sp قدم‌به‌قدم کوچک می‌شود تا بزرگ‌ترین اندازه‌ای
- * که بدونِ سرریزِ افقی و عمودی کامل جا می‌شود پیدا شود.
- * شروع از همان اندازهٔ تخمینی است — پس فقط خانه‌هایی که واقعاً سرریز دارند کوچک می‌شوند
- * و ظاهرِ بقیهٔ خانه‌ها مثل قبل می‌ماند. کفِ [minSp] فقط برای سرنخ‌های خیلی غیرعادی است.
- */
-@Composable
-private fun autoFitClueFontSize(
-    text: String,
-    boxWidth: Dp,
-    boxHeight: Dp,
-    startSp: Float,
-    lineHeightFactor: Float = 1.25f,
-    minSp: Float = 3f
-): androidx.compose.ui.unit.TextUnit {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    return remember(text, boxWidth, boxHeight, startSp, lineHeightFactor, density) {
-        val constraints = Constraints(
-            maxWidth = with(density) { boxWidth.toPx().roundToInt().coerceAtLeast(1) },
-            maxHeight = with(density) { boxHeight.toPx().roundToInt().coerceAtLeast(1) }
-        )
-        val measureAt: (Float) -> androidx.compose.ui.text.TextLayoutResult = { size ->
-            measurer.measure(
-                text = text,
-                style = TextStyle(
-                    fontSize = size.sp,
-                    lineHeight = (size * lineHeightFactor).sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PersianFontFamily,
-                    textAlign = TextAlign.Center,
-                    textDirection = TextDirection.Content
-                ),
-                constraints = constraints,
-                layoutDirection = layoutDirection
-            )
-        }
-        var fs = startSp.coerceIn(minSp, 60f)
-        var result = measureAt(fs)
-        while ((result.didOverflowWidth || result.didOverflowHeight) && fs > minSp) {
-            fs = (fs - 0.5f).coerceAtLeast(minSp)
-            result = measureAt(fs)
-        }
-        fs.sp
-    }
 }
 
 /** خط‌چین جداکنندهٔ دو نیمهٔ سرنخ دوسؤالی — فلش‌های جهت‌نما از v1.8 بیرونِ خانه رسم می‌شوند */

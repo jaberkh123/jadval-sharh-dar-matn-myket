@@ -24,7 +24,9 @@ data class PuzzleProgressEntity(
 data class RemotePuzzleEntity(
     @PrimaryKey val id: String,
     val title: String,
-    val price: Int,          // تومان — صفر یعنی رایگان
+    val price: Int,          // تومان — قیمت فروش نهایی؛ صفر یعنی رایگان
+    val originalPrice: Int = 0,   // قیمت اصلی قبل از تخفیف (۰ = بدون تخفیف)
+    val discountPercent: Int = 0, // درصد تخفیف نمایشی (۰ = بدون تخفیف)
     val sku: String,         // شناسهٔ محصول پرداخت درون‌برنامه‌ای کافه‌بازار (برای جدول پولی)
     val imageUrl: String,    // عکسِ موضوعی داخل جدول (اختیاری)
     val thumbUrl: String,    // بندانگشتی کارت در لیست (اختیاری — fallback به imageUrl)
