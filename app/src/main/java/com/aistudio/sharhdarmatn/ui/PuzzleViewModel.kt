@@ -1344,23 +1344,23 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** دسته‌های فعال: اگر پنل کاتالوگ چیدمان داده باشد از آن، وگرنه چیدمان پیش‌فرض اپ */
-    fun activeBatches(): List<BazaarBilling.PuzzleBatch> {
-        val L = catalogLayout ?: return BazaarBilling.puzzleBatches
+    fun activeBatches(): List<MyketBilling.PuzzleBatch> {
+        val L = catalogLayout ?: return MyketBilling.puzzleBatches
         val list = L.batches.mapIndexed { i, b ->
-            BazaarBilling.PuzzleBatch(
+            MyketBilling.PuzzleBatch(
                 number = if (b.number > 0) b.number else i + 1,
                 title = b.title.ifBlank { "دستهٔ ${i + 1}" },
                 puzzleIds = b.puzzleIds.filter { it in builtinIds },
                 productId = b.productId
             )
         }.filter { it.puzzleIds.isNotEmpty() }
-        return if (list.isEmpty()) BazaarBilling.puzzleBatches else list
+        return if (list.isEmpty()) MyketBilling.puzzleBatches else list
     }
 
     /** شناسهٔ جدول‌های رایگانِ بالای لیست (از چیدمان سروری، وگرنه پیش‌فرض) */
     fun topFreeIds(): Set<String> {
         val fromLayout = catalogLayout?.freeIds?.filter { it in builtinIds }.orEmpty()
-        return if (fromLayout.isNotEmpty()) fromLayout.toSet() else BazaarBilling.TOP_FREE_PUZZLE_IDS
+        return if (fromLayout.isNotEmpty()) fromLayout.toSet() else MyketBilling.TOP_FREE_PUZZLE_IDS
     }
 
     /** قیمت/تخفیف/شناسهٔ خرید دسته از چیدمان سروری (اگر باشد) */
@@ -1370,14 +1370,14 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     /** قیمت/تخفیف/شناسهٔ خرید «باز کردن همهٔ دسته‌ها» */
     fun unlockAllConfig(): CatalogBatchConfig =
         catalogLayout?.unlockAll
-            ?: CatalogBatchConfig(0, "همهٔ دسته‌ها", BazaarBilling.UNLOCK_ALL_PRODUCT_ID, 80000)
+            ?: CatalogBatchConfig(0, "همهٔ دسته‌ها", MyketBilling.UNLOCK_ALL_PRODUCT_ID, 80000)
 
     /** همهٔ شناسه‌های محصول فعال (دسته‌ها + باز کردن همه) برای قیمت و بازیابی خرید */
     fun activeProductIds(): List<String> =
         (activeBatches().mapNotNull { it.productId } + unlockAllConfig().productId).distinct()
 
     /** آیا این دسته باز است؟ (خرید همان دسته یا «باز کردن همهٔ دسته‌ها») */
-    fun isBatchUnlocked(batch: BazaarBilling.PuzzleBatch): Boolean {
+    fun isBatchUnlocked(batch: MyketBilling.PuzzleBatch): Boolean {
         if (unlockAllConfig().productId in ownedProducts) return true
         return batch.productId != null && batch.productId in ownedProducts
     }
@@ -1394,7 +1394,7 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     /** وضعیت قفل جدول شمارهٔ index (۰-مبنا) — جدول‌هایِ رایگان + خریدِ دسته یا «همه» */
     fun isPuzzleLocked(index: Int): Boolean {
         val id = SharhPuzzleData.puzzles.getOrNull(index)?.id ?: return true
-        if (id in topFreeIds() || id in BazaarBilling.FREE_PUZZLE_IDS) return false
+        if (id in topFreeIds() || id in MyketBilling.FREE_PUZZLE_IDS) return false
         val batch = activeBatches().firstOrNull { id in it.puzzleIds } ?: return true
         return !isBatchUnlocked(batch)
     }

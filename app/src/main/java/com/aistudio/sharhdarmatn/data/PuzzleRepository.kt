@@ -88,7 +88,7 @@ class PuzzleRepository(private val context: Context, private val puzzleDao: Puzz
     fun videosJson(): String = prefs.getString("catalog_videos", "") ?: ""
     fun setVideosJson(json: String) = prefs.edit().putString("catalog_videos", json).apply()
 
-    /** کلید عمومی RSA کافه‌بازار — از کاتالوگ می‌آید؛ اگر خالی باشد راستی‌آزمایی امضا خاموش است */
+    /** کلید عمومی RSA استور (بازار/مایکت) — از کاتالوگ می‌آید؛ دیگر استفاده نمی‌شود (کلید مایکت ثابت است) */
     fun bazaarRsaKey(): String = prefs.getString("bazaar_rsa_key", "") ?: ""
     fun setBazaarRsaKey(key: String) = prefs.edit().putString("bazaar_rsa_key", key).apply()
 }
