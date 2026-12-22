@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -98,7 +99,13 @@ object MyketIab {
         val onDisconnected: () -> Unit
     )
 
-    private val main = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** اجرای یک بلوک روی نخ اصلی (همهٔ callbackها به کالر برگردانده می‌شوند) */
+    private fun main(block: () -> Unit) {
+        mainHandler.post(block)
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
 
     @Volatile
