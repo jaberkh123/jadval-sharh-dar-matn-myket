@@ -304,6 +304,13 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         }
         ownedProducts = savedOwned
         sharedPrefs.edit().putStringSet("owned_products", savedOwned).apply()
+        // rec223 — خریدهای ذخیره‌شدهٔ قبلی با شناسهٔ مشترک دستگاه روی سرور ثبت می‌شود
+        // (اشتراک با «چالش شرح در متن» اپ جدول بزرگسال)
+        if (savedOwned.isNotEmpty()) {
+            runCatching {
+                com.aistudio.sharhdarmatn.online.SharhUnlockSync.push(application, savedOwned)
+            }
+        }
 
         // v2.8→3.5.2: اتصال بی‌صدا به پرداخت مایکت + بازیابی خریدهای consume‌نشدهٔ قبلی
         if (MyketBilling.isMyketInstalled(application)) {
@@ -464,6 +471,10 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         }
         activePuzzle = puzzle
         sharedPrefs.edit().putString("last_active_puzzle_id", puzzle.id).apply()
+        // rec223 — ثبت «بازکردن جدول» برای گزارش روزانهٔ پنل (پورت ۸۰۹۰، تب گزارش)
+        runCatching {
+            com.aistudio.sharhdarmatn.online.SharhUnlockSync.reportOpen(getApplication(), puzzle.id)
+        }
         showCompletedDialog = false
         showIncorrectCompletionDialog = false
         SoundManager.setSoundEnabled(isSoundEnabled)
@@ -1326,6 +1337,11 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
     private fun persistOwnedProducts(value: Set<String>) {
         ownedProducts = value
         sharedPrefs.edit().putStringSet("owned_products", value).apply()
+        // rec223 — هر خرید/بازیابی، فوراً با شناسهٔ مشترک دستگاه روی سرور ثبت می‌شود
+        // تا در «چالش شرح در متن» اپ جدول بزرگسال هم باز شود
+        runCatching {
+            com.aistudio.sharhdarmatn.online.SharhUnlockSync.push(getApplication(), value)
+        }
     }
 
     // ───────────────────────── v3.3.4 — چیدمان سروری لیست‌ها/قیمت‌ها/تخفیف‌ها ─────────────────────────

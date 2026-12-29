@@ -8,6 +8,8 @@
 
     <queries>
         <package android:name="ir.mservices.market" />
+        <!-- rec223 — تشخیص نصب بودن اپ «جدول بزرگسال» برای پیام اتصال (اندروید ۱۱+) -->
+        <package android:name="com.aistudio.crossword.persianx" />
         <intent>
             <action android:name="ir.mservices.market.InAppBillingService.BIND" />
             <data android:mimeType="*/*" />

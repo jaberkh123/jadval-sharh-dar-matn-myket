@@ -157,6 +157,40 @@ fun AppContent(viewModel: PuzzleViewModel) {
                 color = MaterialTheme.colorScheme.background
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    // rec223 — اطلاع‌رسانی به کاربرِ «جدول بزرگسال»: هر جدولی که این‌جا
+                    // باز شود به «چالش شرح در متن» اپ جدول بزرگسال هم اضافه می‌شود
+                    // (+ اکانت/امتیاز مشترک). یک‌بار نمایش؛ فقط وقتی بزرگسال نصب است.
+                    val noticeCtx = LocalContext.current
+                    var showBozorgsalSyncNotice by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        val prefs = noticeCtx.getSharedPreferences("sharh_dm_prefs", android.content.Context.MODE_PRIVATE)
+                        if (!prefs.getBoolean("bozorgsal_sync_notice_shown", false)) {
+                            val bzInstalled = try {
+                                noticeCtx.packageManager.getPackageInfo(
+                                    "com.aistudio.crossword.persianx", 0) != null
+                            } catch (_: Exception) { false }
+                            if (bzInstalled) {
+                                showBozorgsalSyncNotice = true
+                                prefs.edit().putBoolean("bozorgsal_sync_notice_shown", true).apply()
+                            }
+                        }
+                    }
+                    if (showBozorgsalSyncNotice) {
+                        AlertDialog(
+                            onDismissRequest = { showBozorgsalSyncNotice = false },
+                            title = { Text("🔗 متصل به جدول بزرگسال") },
+                            text = {
+                                Text("این اپ به اپ «جدول بزرگسال» شما متصل است:\n\n" +
+                                    "• اکانت و امتیاز شما عیناً همین‌جا هم لود می‌شود و هر امتیازی که این‌جا کسب کنید به امتیاز جدول بزرگسال‌تان هم اضافه می‌شود.\n\n" +
+                                    "• هر جدولی که این‌جا باز کنید (رایگان یا با خرید) به بخش «چالش شرح در متن» اپ جدول بزرگسال هم اضافه خواهد شد.")
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showBozorgsalSyncNotice = false }) {
+                                    Text("متوجه شدم")
+                                }
+                            }
+                        )
+                    }
                     AnimatedContent(
                         targetState = currentScreen,
                         transitionSpec = {

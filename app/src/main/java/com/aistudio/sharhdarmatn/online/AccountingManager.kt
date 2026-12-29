@@ -557,6 +557,28 @@ object AccountingManager {
         isSyncing = true
         val nickAtSend = nickname   // v2.07 — نامِ لحظهٔ ارسال برای تشخیص تغییر حین سینک
         try {
+            // rec223 — یکی‌سازی حساب با اپ «جدول بزرگسال»: ادغام حساب قدیمی در شناسهٔ مشترک دستگاه
+            val legacyId = prefs?.getString("legacy_device_id", "") ?: ""
+            if (legacyId.isNotBlank() && legacyId != deviceId) {
+                try {
+                    val linkResp = postJson(
+                        "$BASE_URL/api/v1/account/link",
+                        JSONObject()
+                            .put("old_device_id", legacyId)
+                            .put("new_device_id", deviceId)
+                            .put("app", ServerConfig.APP_ID)
+                    )
+                    if (linkResp != null && linkResp.optBoolean("ok", false)) {
+                        prefs?.edit()?.remove("legacy_device_id")?.putBoolean("legacy_linked", true)?.apply()
+                    } else {
+                        // تا ادغام حساب قدیمی، سینک انجام نشود تا امتیاز دوباره‌شماری نشود
+                        Log.d(TAG, "legacy link pending — sync deferred")
+                        return
+                    }
+                } catch (_: Exception) {
+                    return
+                }
+            }
             val body = JSONObject().apply {
                 put("device_id", deviceId)
                 put("nickname", nickAtSend)
@@ -587,6 +609,21 @@ object AccountingManager {
                 // رکورد ۱۱۸ — امتیاز سرور اتخاذ + اعمال قانون max(محلی، سرور)؛
                 // دیگر پاسخ سینک نمی‌تواند امتیازِ درست را با مقدار کمتر بپوشاند
                 resp.optIntOrNull("total_points")?.let { serverTotalPoints = it }
+                // rec223 — یکی‌سازی امتیاز/مدال دو اپ: شمارنده‌های ترکیبی سرور پذیرفته می‌شود
+                // (پاسخ سینک اپ شرح «سمت شرح» است — سرور بازنویسی می‌کند؛ سرریز/پوشش ندارد)
+                try {
+                    val st = resp.optJSONObject("stats")
+                    if (st != null) {
+                        cEasy = maxOf(cEasy, st.optInt("puzzles_easy", 0))
+                        cMedium = maxOf(cMedium, st.optInt("puzzles_medium", 0))
+                        cHard = maxOf(cHard, st.optInt("puzzles_hard", 0))
+                        cVeryHard = maxOf(cVeryHard, st.optInt("puzzles_veryhard", 0))
+                        cWords = maxOf(cWords, st.optInt("correct_words", 0))
+                    }
+                    appContext?.let { ctx ->
+                        MedalManager.adoptServerMask(ctx, resp.optInt("medals_mask", 0))
+                    }
+                } catch (_: Exception) { }
                 refreshTotalPoints()
                 // رکورد ۸۵ — پیام‌های ادمین (فردی/همگانی): تحویل از مسیر سینک حتی برای
                 // کاربر آفلاین؛ نمایش با دیالوگ سراسری «پیام مدیر» (RemoteDialogHost)
@@ -608,6 +645,7 @@ object AccountingManager {
                 // v2.07 — اگر حین سینک نام (یا هر چیز دیگری) عوض شد، بدهکار سینک بمانیم؛
                 // قبلاً بی‌قید false می‌شد و تغییرِ رسیده حین سینک تا ۱۰ دقیقه بعد نمی‌رفت
                 hasUnsyncedChanges = (nickname != nickAtSend)
+                saveState()
                 // نام ترتیبی اختصاصی سرور (v2.11.3) — سرور برای بی‌نام/پیش‌فرض قدیمی
                 // «جدول باز N» می‌سازد و در پاسخ سینک برمی‌گرداند؛ همین‌جا adopt می‌شود.
                 // v2.07 — فقط وقتی adopt کن که کاربر حین سینک نام تازه‌ای نگذاشته باشد
@@ -844,32 +882,35 @@ object AccountingManager {
     }
 
     /**
-     * شناسهٔ یونیک دستگاه (v1.98 — مخصوص این اپ):
-     * هر دو اپ (شهر جدول و جدول بزرگسال) با یک امضا نصب می‌شوند و ANDROID_ID به
-     * «امضای اپ» وابسته است ⇒ هر دو اپ روی یک گوشی همان ANDROID_ID یکسان می‌گیرند
-     * و اگر خام استفاده شود، حساب/لیدربرد/پروفایل دو اپ به‌هم می‌ریزد.
-     * پس شناسهٔ این اپ = SHA-256(ANDROID_ID + "|bozorgsal") بریده به ۳۲ hex —
-     * پایدار برای هر دستگاه، ولی متفاوت از شهر جدول (که همان خام را می‌فرستد).
-     * مهاجرت v1.97→v1.98: اگر شناسهٔ ذخیره‌شده همان ANDROID_ID خام باشد → مشتق می‌شود.
+     * شناسهٔ یونیک دستگاه (rec223 — یکی‌سازی حساب با اپ «جدول بزرگسال»):
+     * شناسهٔ حساب = «شناسهٔ مشترک دستگاه» (Widevine MediaDrm؛ مستقل از امضای اپ)
+     * تا حساب/پروفایل/امتیاز/مدال/دوستان در اپ «جدول بزرگسال» و «شرح در متن» یکی باشد.
+     * شناسهٔ قدیمی در legacy_device_id نگه داشته می‌شود و در اولین سینک با
+     * /api/v1/account/link در حساب مشترک ادغام می‌شود (rec212).
      */
     private fun getOrCreateDeviceId(p: SharedPreferences): String {
+        val ctx = appContext
+        val shared = if (ctx != null) {
+            try { SharhUnlockSync.sharedDeviceId(ctx) } catch (_: Exception) { "" }
+        } else ""
         val raw = rawAndroidId()
-        p.getString("device_id", null)?.let { stored ->
-            // مهاجرت: شناسهٔ خامِ نسخهٔ 1.97 با شهر جدول برخورد می‌کند → به مشتقِ این اپ تبدیل
-            if (raw != null && stored.equals(raw, ignoreCase = true)) {
-                val derived = deriveAppDeviceId(raw)
-                p.edit().putString("device_id", derived).apply()
-                return derived
+        var stored = p.getString("device_id", null)
+        // مهاجرت قدیمی: شناسهٔ خام با «شهر جدول» برخورد می‌کند → مشتق
+        if (stored != null && raw != null && stored.equals(raw, ignoreCase = true)) {
+            stored = deriveAppDeviceId(raw)
+            p.edit().putString("device_id", stored).apply()
+        }
+        val target = shared.ifBlank {
+            stored ?: deriveAppDeviceId((raw ?: UUID.randomUUID().toString().replace("-", "")).lowercase(Locale.US))
+        }
+        if (!stored.isNullOrBlank() && stored != target) {
+            // شناسهٔ قدیمی برای ادغام حساب در سرور نگه داشته می‌شود (تا اولین سینک موفق)
+            if (p.getString("legacy_device_id", "").isNullOrBlank() && !p.getBoolean("legacy_linked", false)) {
+                p.edit().putString("legacy_device_id", stored).apply()
             }
-            return stored
         }
-        var id: String? = raw
-        if (id.isNullOrBlank() || !id.matches(Regex("^[0-9a-fA-F]{8,64}$"))) {
-            id = UUID.randomUUID().toString().replace("-", "")
-        }
-        id = deriveAppDeviceId(id!!.lowercase(Locale.US))
-        p.edit().putString("device_id", id).apply()
-        return id
+        if (stored != target) p.edit().putString("device_id", target).apply()
+        return target
     }
 
     private fun rawAndroidId(): String? = try {

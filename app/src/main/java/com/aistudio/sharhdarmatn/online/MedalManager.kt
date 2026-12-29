@@ -316,6 +316,25 @@ object MedalManager {
         return newly
     }
 
+    /** rec223 — پذیرش مدال‌های کسب‌شدهٔ سرور (حساب مشترک بزرگسال و شرح در متن) */
+    fun adoptServerMask(context: Context, mask: Int) {
+        if (mask <= 0) return
+        ensureInit(context)
+        val current = earnedRankOrders.toMutableSet()
+        var changed = false
+        for (o in 1..config.topOrder.coerceAtMost(10)) {
+            if (((mask shr (o - 1)) and 1) == 1 && o !in current) {
+                current.add(o)
+                changed = true
+            }
+        }
+        if (changed) {
+            earnedRankOrders = current.toSet()
+            persist()
+            Log.d(TAG, "adoptServerMask — medals from server: $earnedRankOrders")
+        }
+    }
+
     /** «پاک کردن تمام پیشرفت‌ها» در تنظیمات — همهٔ مدال‌ها صفر می‌شود */
     fun resetAll() {
         earnedRankOrders = emptySet()
